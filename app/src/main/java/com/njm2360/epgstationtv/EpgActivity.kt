@@ -339,11 +339,11 @@ class EpgActivity : AppCompatActivity() {
                 cornerRadii = floatArrayOf(r, r, r, r, 0f, 0f, 0f, 0f)
                 setStroke(dp(1), ROW_LINE_COLOR)
             }
-            setPadding(dp(18), dp(4), dp(18), dp(4))
+            setPadding(dp(12), dp(3), dp(12), dp(3))
         }
-        prevDayTab = tab(18f, 0xFFCDD0D4.toInt())
-        dayTab = tab(26f, 0xFFEDEEF0.toInt()).apply { setPadding(dp(36), dp(6), dp(36), dp(6)) }
-        nextDayTab = tab(18f, 0xFFCDD0D4.toInt())
+        prevDayTab = tab(HEADER_TEXT_SP, 0xFFCDD0D4.toInt())
+        dayTab = tab(20f, 0xFFEDEEF0.toInt()).apply { setPadding(dp(24), dp(4), dp(24), dp(4)) }
+        nextDayTab = tab(HEADER_TEXT_SP, 0xFFCDD0D4.toInt())
         // 日付が決まるまで場所だけ取って隠す
         dayTabs = LinearLayout(this).apply {
             gravity = Gravity.BOTTOM
