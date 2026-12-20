@@ -38,11 +38,13 @@ import androidx.media3.ui.PlayerView
 class PlaybackActivity : AppCompatActivity() {
 
     private lateinit var player: ExoPlayer
+    private lateinit var playerView: PlayerView
     private lateinit var store: ViewingStore
     private val handler = Handler(Looper.getMainLooper())
     private var recordedId = 0
     private var ended = false
     private var started = false
+    private var captionsOn = true
 
     /** 正は早送り、負は早戻しの段。0は通常再生 */
     private var trickLevel = 0
@@ -60,7 +62,7 @@ class PlaybackActivity : AppCompatActivity() {
         store = ViewingStore(this)
         recordedId = intent.getIntExtra(EXTRA_RECORDED_ID, 0)
 
-        val playerView = PlayerView(this).apply { useController = false }
+        playerView = PlayerView(this).apply { useController = false }
         val root = FrameLayout(this)
         root.addView(playerView, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
         timeBar = buildTimeBar(intent.getStringExtra(EXTRA_NAME).orEmpty())
@@ -74,6 +76,7 @@ class PlaybackActivity : AppCompatActivity() {
             .setMediaSourceFactory(DefaultMediaSourceFactory(http, BroadcastTsExtractorsFactory()))
             .build()
         playerView.player = player
+        setCaptionsOn(store.captionsOn())
         player.addListener(object : Player.Listener {
             override fun onPlaybackStateChanged(state: Int) {
                 // 映像が出る前に消えないように、最初のSTATE_READYから5秒表示する
@@ -172,9 +175,27 @@ class PlaybackActivity : AppCompatActivity() {
             KeyEvent.KEYCODE_DPAD_LEFT -> seekBy(-10_000)
             KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN ->
                 if (timeBar.isOpen) hideTimeBar.run() else showTimeBar()
+            KeyEvent.KEYCODE_MENU -> showMenu("サブメニュー", listOf("字幕" to { showCaptionChoices() }))
             else -> return super.dispatchKeyEvent(event)
         }
         return true
+    }
+
+    private fun showCaptionChoices() {
+        val choices = listOf(true to "入", false to "切")
+        showMenu("字幕", choices.map { (on, text) ->
+            text to {
+                setCaptionsOn(on)
+                store.saveCaptionsOn(on)
+            }
+        }, focus = choices.indexOfFirst { it.first == captionsOn })
+    }
+
+    /** 字幕のトラックは選んだまま、表示だけを切り替える */
+    private fun setCaptionsOn(on: Boolean) {
+        Log.i(TAG, "captions $on")
+        captionsOn = on
+        playerView.subtitleView?.visibility = if (on) View.VISIBLE else View.INVISIBLE
     }
 
     private fun seekBy(deltaMs: Long) {
