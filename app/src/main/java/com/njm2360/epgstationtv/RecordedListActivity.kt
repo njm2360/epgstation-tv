@@ -26,7 +26,7 @@ class RecordedListActivity : AppCompatActivity() {
     private class Row(val programs: List<Recorded>, val isGroup: Boolean) {
         val head get() = programs[0]
         val key get() = if (isGroup) "rule:${head.ruleId}" else "recorded:${head.id}"
-        val selectableIds get() = programs.filter { !it.isProtected }.map { it.id }
+        val selectableIds get() = programs.filter { it.isDeletable }.map { it.id }
     }
 
     private class RowViews(
@@ -262,7 +262,7 @@ class RecordedListActivity : AppCompatActivity() {
     }
 
     private fun play(r: Recorded, fromStart: Boolean) {
-        if (r.isRecording || r.videoFileId == null) return
+        if (r.videoFileId == null) return
         store.saveLastPlayed(r.id)
         PlaybackActivity.start(this, r, fromStart)
     }
@@ -280,16 +280,15 @@ class RecordedListActivity : AppCompatActivity() {
         val r = row.head
         val selecting = selected.isNotEmpty()
         val single = !selecting && !row.isGroup
-        val playable = single && !r.isRecording
         val deleteTargets = when {
             selecting -> recorded.filter { it.id in selected }
-            single && !r.isProtected -> listOf(r)
+            single && r.isDeletable -> listOf(r)
             else -> null
         }
         fun (() -> Unit).enabledIf(enabled: Boolean) = if (enabled) this else null
         showMenu("サブメニュー", listOf(
-            "先頭から再生" to { play(r, fromStart = true) }.enabledIf(playable),
-            "つづきから再生" to { play(r, fromStart = false) }.enabledIf(playable),
+            "先頭から再生" to { play(r, fromStart = true) }.enabledIf(single),
+            "つづきから再生" to { play(r, fromStart = false) }.enabledIf(single),
             "番組消去" to deleteTargets?.let { { confirmDelete(it) } },
             "内容確認" to {
                 showDescription(r.name, "${formatDate(r.startAt)} ${formatTime(r.startAt)}  ${formatLength(r)}  ${channels[r.channelId]?.name.orEmpty()}", r.description, r.extended)

@@ -8,6 +8,8 @@ import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DataSpec
 import androidx.media3.datasource.HttpDataSource
 import androidx.media3.datasource.TransferListener
+import java.io.IOException
+import java.io.InterruptedIOException
 import kotlin.math.min
 
 /**
@@ -19,18 +21,23 @@ import kotlin.math.min
  *
  * upstreamは接続を再利用するもの（OkHttpDataSource）を渡す
  * Content-Rangeから全長が取れない場合は区切らずに素通しする
+ *
+ * [isRecording]がtrueの間は、終端に達しても読み出しを終えず、ファイルが伸びるのを待って続きを読む
  */
 @OptIn(UnstableApi::class)
-class ChunkedRangeDataSource(private val upstream: HttpDataSource) : DataSource {
+class ChunkedRangeDataSource(private val upstream: HttpDataSource, private val isRecording: () -> Boolean) : DataSource {
 
-    class Factory(private val upstream: HttpDataSource.Factory) : DataSource.Factory {
-        override fun createDataSource() = ChunkedRangeDataSource(upstream.createDataSource())
+    class Factory(private val upstream: HttpDataSource.Factory, private val isRecording: () -> Boolean) : DataSource.Factory {
+        override fun createDataSource() = ChunkedRangeDataSource(upstream.createDataSource(), isRecording)
     }
 
     private var spec: DataSpec? = null
     private var passthrough = false
     private var position = 0L
     private var end = 0L
+
+    /** [end]が録画の終わった後の全長か */
+    private var complete = false
     private var chunkRemaining = 0L
     private var nextChunkSize = FIRST_CHUNK_BYTES
 
@@ -44,11 +51,16 @@ class ChunkedRangeDataSource(private val upstream: HttpDataSource) : DataSource 
         position = dataSpec.position
         nextChunkSize = FIRST_CHUNK_BYTES
         end = Long.MAX_VALUE
+        complete = !isRecording()
         try {
             openChunk()
         } catch (e: HttpDataSource.InvalidResponseCodeException) {
-            // EPGStationは末尾を越えるRangeに416を返す。末尾近くは区切らずに読む
+            // EPGStationは末尾を越えるRangeに416を返す。末尾近くは、録画中の場合は全長を取り直し、録画済みの場合は区切らずに読む
             if (e.responseCode != 416) throw e
+            if (!complete) {
+                refreshEnd()
+                return end - position
+            }
             passthrough = true
             return upstream.open(dataSpec)
         }
@@ -71,6 +83,16 @@ class ChunkedRangeDataSource(private val upstream: HttpDataSource) : DataSource 
         nextChunkSize = min(nextChunkSize * 2, MAX_CHUNK_BYTES)
     }
 
+    /** 今の全長を取り直す。[complete]を先に決めるので、録画の終わりに書かれた分を読み落とさない */
+    private fun refreshEnd() {
+        complete = !isRecording()
+        upstream.close()
+        // EPGStation v2は1バイトのRangeに空の本文を返すので2バイトにする
+        upstream.open(spec!!.buildUpon().setPosition(0).setLength(2).build())
+        end = totalLength() ?: throw IOException("no Content-Range")
+        chunkRemaining = 0
+    }
+
     /** Content-Range: bytes <first>-<last>/<total>のtotal */
     private fun totalLength(): Long? = upstream.responseHeaders.entries
         .firstOrNull { it.key.equals("Content-Range", ignoreCase = true) }
@@ -79,7 +101,16 @@ class ChunkedRangeDataSource(private val upstream: HttpDataSource) : DataSource 
     override fun read(buffer: ByteArray, offset: Int, length: Int): Int {
         if (passthrough) return upstream.read(buffer, offset, length)
         if (length == 0) return 0
-        if (position >= end) return C.RESULT_END_OF_INPUT
+        while (position >= end) {
+            if (complete) return C.RESULT_END_OF_INPUT
+            try {
+                Thread.sleep(GROWTH_INTERVAL_MS)
+            } catch (e: InterruptedException) {
+                // シークや終了でLoaderが読み込みを取り消した
+                throw InterruptedIOException()
+            }
+            refreshEnd()
+        }
         if (chunkRemaining == 0L) {
             upstream.close()
             openChunk()
@@ -101,5 +132,6 @@ class ChunkedRangeDataSource(private val upstream: HttpDataSource) : DataSource 
         /** PCR探索幅（[BroadcastTsExtractorsFactory.TIMESTAMP_SEARCH_BYTES]）より少し大きく */
         const val FIRST_CHUNK_BYTES = 384L * 1024
         const val MAX_CHUNK_BYTES = 16L * 1024 * 1024
+        private const val GROWTH_INTERVAL_MS = 500L
     }
 }

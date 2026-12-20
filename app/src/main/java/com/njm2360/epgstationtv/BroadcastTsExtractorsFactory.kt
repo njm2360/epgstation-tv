@@ -12,6 +12,7 @@ import androidx.media3.extractor.ExtractorInput
 import androidx.media3.extractor.ExtractorOutput
 import androidx.media3.extractor.ExtractorsFactory
 import androidx.media3.extractor.PositionHolder
+import androidx.media3.extractor.SeekMap
 import androidx.media3.extractor.TrackOutput
 import androidx.media3.extractor.text.CueEncoder
 import androidx.media3.extractor.text.SubtitleParser
@@ -41,22 +42,80 @@ import com.njm2360.epgstationtv.arib.AribCaptionRenderer
  * 5. PMT: 録画の先頭は開始前の余白で、前の番組のPMTが入る。副音声や字幕のESが無いことがある
  *    TsExtractorは最初に読んだPMTのESだけを扱い、以後の変更を無視するので、録画の中央のPMTを読ませる
  * 6. 主音声: コンポーネントタグ0x10（ARIB TR-B14）の音声ESを主音声、ほかを副音声として印を付ける。既定のトラック選択は主音声を優先する
+ * 7. 録画中: [recording]がtrueの場合は、再生中に伸びた部分へもシークできるようにする（GrowingExtractor参照）
  */
 @OptIn(UnstableApi::class)
-class BroadcastTsExtractorsFactory : ExtractorsFactory {
+class BroadcastTsExtractorsFactory(private val recording: Boolean) : ExtractorsFactory {
 
-    override fun createExtractors(): Array<Extractor> = arrayOf(
-        MiddlePmtExtractor(
-            TsExtractor(
-                TsExtractor.MODE_SINGLE_PMT,
-                TsExtractor.FLAG_EMIT_RAW_SUBTITLE_DATA,
-                SubtitleParser.Factory.UNSUPPORTED,
-                TimestampAdjuster(0),
-                PayloadReaderFactory(),
-                TIMESTAMP_SEARCH_BYTES,
-            ),
+    override fun createExtractors(): Array<Extractor> {
+        val adjuster = TimestampAdjuster(0)
+        return arrayOf(if (recording) GrowingExtractor { createExtractor(adjuster) } else createExtractor(adjuster))
+    }
+
+    private fun createExtractor(adjuster: TimestampAdjuster) = MiddlePmtExtractor(
+        TsExtractor(
+            TsExtractor.MODE_SINGLE_PMT,
+            TsExtractor.FLAG_EMIT_RAW_SUBTITLE_DATA,
+            SubtitleParser.Factory.UNSUPPORTED,
+            adjuster,
+            PayloadReaderFactory(),
+            TIMESTAMP_SEARCH_BYTES,
         ),
     )
+
+    /**
+     * TsExtractorは最初に読んだ時の長さの範囲でしかシークできない
+     * 範囲より後ろへのシークでは、TsExtractorを作り直して今の長さを読ませてから目標へ移動する
+     * トラックのIDはPIDから決まるので、作り直してもサンプルは同じトラックに続く
+     *
+     * 長さはプレーヤーに渡さない。渡した長さより後ろへのシークは、ExoPlayerが長さの位置に丸める
+     */
+    private class GrowingExtractor(private val create: () -> Extractor) : Extractor {
+        private var ts = create()
+        private lateinit var output: ExtractorOutput
+
+        /** [ts]がシークできる範囲。[ts]が長さを読むまではnull */
+        private var seekMap: SeekMap? = null
+
+        /** [ts]が長さを読んだ後に移動する時刻。0は移動しない */
+        private var pendingSeekUs = 0L
+
+        override fun sniff(input: ExtractorInput) = ts.sniff(input)
+
+        override fun init(output: ExtractorOutput) {
+            this.output = object : ExtractorOutput by output {
+                override fun seekMap(seekMap: SeekMap) {
+                    this@GrowingExtractor.seekMap = seekMap
+                    output.seekMap(object : SeekMap by seekMap {
+                        override fun getDurationUs() = C.TIME_UNSET
+                    })
+                }
+            }
+            ts.init(this.output)
+        }
+
+        override fun seek(position: Long, timeUs: Long) {
+            if (seekMap.let { it != null && timeUs > it.durationUs }) {
+                seekMap = null
+                ts = create()
+                ts.init(output)
+            }
+            pendingSeekUs = if (seekMap == null) timeUs else 0
+            ts.seek(position, timeUs)
+        }
+
+        override fun read(input: ExtractorInput, seekPosition: PositionHolder): Int {
+            val result = ts.read(input, seekPosition)
+            val map = seekMap
+            if (pendingSeekUs == 0L || map == null) return result
+            seekPosition.position = map.getSeekPoints(pendingSeekUs).first.position
+            ts.seek(seekPosition.position, pendingSeekUs)
+            pendingSeekUs = 0
+            return Extractor.RESULT_SEEK
+        }
+
+        override fun release() = ts.release()
+    }
 
     /** クラス説明の5。TsExtractorはPMTを読むまでESを読まず、読んだ後は自分で先頭に戻るので、最初の位置だけを変える */
     private class MiddlePmtExtractor(private val ts: TsExtractor) : Extractor by ts {

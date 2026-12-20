@@ -23,6 +23,7 @@ import android.widget.ProgressBar
 import android.widget.TextView
 import androidx.annotation.OptIn
 import androidx.appcompat.app.AppCompatActivity
+import androidx.lifecycle.Lifecycle
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
@@ -43,7 +44,16 @@ class PlaybackActivity : AppCompatActivity() {
     private lateinit var playerView: PlayerView
     private lateinit var store: ViewingStore
     private val handler = Handler(Looper.getMainLooper())
+    private val worker = Worker(this, TAG)
     private var recordedId = 0
+    private var videoId = 0
+
+    /** 読み込みのスレッドからも読む */
+    @Volatile private var recording = false
+
+    /** 録画中に再生を始めた場合の、[recordedAt]の時点で録画済みの長さ */
+    private var recordedMs = C.TIME_UNSET
+    private var recordedAt = 0L
     private var ended = false
     private var started = false
     private var captionsOn = true
@@ -63,6 +73,8 @@ class PlaybackActivity : AppCompatActivity() {
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         store = ViewingStore(this)
         recordedId = intent.getIntExtra(EXTRA_RECORDED_ID, 0)
+        videoId = intent.getIntExtra(EXTRA_VIDEO_ID, 0)
+        recording = intent.getBooleanExtra(EXTRA_RECORDING, false)
 
         playerView = PlayerView(this).apply { useController = false }
         val root = FrameLayout(this)
@@ -73,9 +85,9 @@ class PlaybackActivity : AppCompatActivity() {
 
         // 録画のMPEG-2はインターレースで、Fire TVのハードウェアデコーダがインターレース解除する
         // OkHttpを使う理由とRangeの区切り方はChunkedRangeDataSourceを参照
-        val http = ChunkedRangeDataSource.Factory(OkHttpDataSource.Factory(Api.http))
+        val http = ChunkedRangeDataSource.Factory(OkHttpDataSource.Factory(Api.http)) { recording }
         player = ExoPlayer.Builder(this)
-            .setMediaSourceFactory(DefaultMediaSourceFactory(http, BroadcastTsExtractorsFactory()))
+            .setMediaSourceFactory(DefaultMediaSourceFactory(http, BroadcastTsExtractorsFactory(recording)))
             .build()
         playerView.player = player
         setCaptionsOn(store.captionsOn())
@@ -111,8 +123,8 @@ class PlaybackActivity : AppCompatActivity() {
         })
 
         val start = if (intent.getBooleanExtra(EXTRA_FROM_START, false)) 0 else store.position(recordedId)
-        Log.i(TAG, "play recorded=$recordedId start=${formatDuration(start)}")
-        player.setMediaItem(MediaItem.fromUri(Api.videoUrl(intent.getIntExtra(EXTRA_VIDEO_ID, 0))), start)
+        Log.i(TAG, "play recorded=$recordedId start=${formatDuration(start)} recording=$recording")
+        player.setMediaItem(MediaItem.fromUri(Api.videoUrl(videoId)), start)
         player.prepare()
         player.playWhenReady = true
         showTimeBar()
@@ -224,10 +236,52 @@ class PlaybackActivity : AppCompatActivity() {
         playerView.subtitleView?.visibility = if (on) View.VISIBLE else View.INVISIBLE
     }
 
+    /** 録画中に再生を始めた場合、プレーヤーの長さは使えない（BroadcastTsExtractorsFactory.GrowingExtractor参照） */
+    private fun durationMs() = when {
+        recordedMs == C.TIME_UNSET -> player.duration
+        recording -> recordedMs + SystemClock.elapsedRealtime() - recordedAt
+        else -> recordedMs
+    }
+
+    /** スキップと早送りで進める位置の上限。録画中は、続きを読み込みながら再生できるように最新の位置より手前にする */
+    private fun seekLimit(): Long {
+        val duration = durationMs()
+        return when {
+            duration == C.TIME_UNSET -> Long.MAX_VALUE
+            recording -> maxOf(duration - LATEST_MARGIN_MS, player.currentPosition)
+            else -> duration
+        }
+    }
+
+    /** EPGStationは長さの取得のたびにffprobeを実行するので、長さは最初と録画の終了時だけ取得する */
+    private val pollRecording: Runnable = Runnable {
+        val hasLength = recordedMs != C.TIME_UNSET
+        worker.execute {
+            try {
+                val stillRecording = Api.isRecording(recordedId)
+                if (!hasLength || !stillRecording) {
+                    val length = Api.videoDuration(videoId)
+                    val now = SystemClock.elapsedRealtime()
+                    worker.post {
+                        recordedMs = length
+                        recordedAt = now
+                        recording = stillRecording
+                        if (!stillRecording) Log.i(TAG, "recording ended at ${formatDuration(length)}")
+                    }
+                }
+            } catch (e: Exception) {
+                Log.w(TAG, "poll failed: ${e.message}")
+            }
+            worker.post {
+                handler.removeCallbacks(pollRecording)
+                if (recording && lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) handler.postDelayed(pollRecording, POLL_INTERVAL_MS)
+            }
+        }
+    }
+
     private fun seekBy(deltaMs: Long) {
         if (trickLevel != 0) setTrickLevel(0)
-        val duration = player.duration.takeIf { it != C.TIME_UNSET } ?: Long.MAX_VALUE
-        val target = (player.currentPosition + deltaMs).coerceIn(0, duration)
+        val target = (player.currentPosition + deltaMs).coerceIn(0, seekLimit())
         Log.i(TAG, "seek ${formatDuration(player.currentPosition)} -> ${formatDuration(target)}")
         player.seekTo(target)
         showTimeBar()
@@ -265,13 +319,13 @@ class PlaybackActivity : AppCompatActivity() {
     /** 前回のシークからの経過時間×段の速さだけ進める。端に着いたら通常再生に戻す */
     private val step: Runnable = Runnable {
         val now = SystemClock.elapsedRealtime()
-        val duration = player.duration.takeIf { it != C.TIME_UNSET } ?: Long.MAX_VALUE
-        val target = (player.currentPosition + (trickRate() * (now - stepAt)).toLong()).coerceIn(0, duration)
+        val limit = seekLimit()
+        val target = (player.currentPosition + (trickRate() * (now - stepAt)).toLong()).coerceIn(0, limit)
         stepAt = now
         player.seekTo(target)
         // 最初のコマが出ない場合に止まらないよう、一定時間で次のシークを出す
         handler.postDelayed(step, STEP_TIMEOUT_MS)
-        if (target == 0L || target == duration) setTrickLevel(0)
+        if (target == 0L || target == limit) setTrickLevel(0)
     }
 
     /** 最初のSTATE_READYまでと、一時停止中・早送り/早戻し中・エラー後は消さない */
@@ -296,7 +350,7 @@ class PlaybackActivity : AppCompatActivity() {
             else -> "❚❚"
         }
         val position = player.currentPosition
-        val duration = player.duration
+        val duration = durationMs()
         elapsedText.text = formatDuration(position)
         durationText.text = if (duration == C.TIME_UNSET) "--:--" else formatDuration(duration)
         progress.progress = if (duration > 0) (position * 1000 / duration).toInt() else 0
@@ -304,6 +358,8 @@ class PlaybackActivity : AppCompatActivity() {
 
     private val ticker = object : Runnable {
         override fun run() {
+            // シークを繰り返さない段の早送りは、最新の位置に追いついたら通常再生に戻す
+            if (recording && trickLevel > 0 && !isStepping() && player.currentPosition >= seekLimit()) setTrickLevel(0)
             if (timeBar.visibility == View.VISIBLE) updateTimeBar()
             handler.postDelayed(this, TIME_TEXT_INTERVAL_MS)
         }
@@ -312,10 +368,12 @@ class PlaybackActivity : AppCompatActivity() {
     override fun onStart() {
         super.onStart()
         handler.post(ticker)
+        if (recording) handler.post(pollRecording)
     }
 
     override fun onStop() {
         handler.removeCallbacks(ticker)
+        handler.removeCallbacks(pollRecording)
         // 早送り・早戻しを止めて音声と速度を戻す。復帰時は一時停止にしておく
         if (trickLevel != 0) setTrickLevel(0)
         player.playWhenReady = false
@@ -345,6 +403,7 @@ class PlaybackActivity : AppCompatActivity() {
         private const val EXTRA_VIDEO_ID = "video_id"
         private const val EXTRA_NAME = "name"
         private const val EXTRA_FROM_START = "from_start"
+        private const val EXTRA_RECORDING = "recording"
         private const val TIME_BAR_MS = 5_000L
         private const val TIME_BAR_CLOSE_MS = 250L
         private const val TIME_BAR_SLIDE_DP = 40
@@ -358,6 +417,8 @@ class PlaybackActivity : AppCompatActivity() {
         /** シークを繰り返す段でのコマ更新の最短間隔 */
         private const val FRAME_INTERVAL_MS = 400L
         private const val STEP_TIMEOUT_MS = 1_500L
+        private const val POLL_INTERVAL_MS = 5_000L
+        private const val LATEST_MARGIN_MS = 5_000L
 
         /** 前の画面を黒まで消してから出す。戻る時も同じ（finish） */
         fun start(activity: Activity, recorded: Recorded, fromStart: Boolean) {
@@ -365,7 +426,8 @@ class PlaybackActivity : AppCompatActivity() {
                 .putExtra(EXTRA_RECORDED_ID, recorded.id)
                 .putExtra(EXTRA_VIDEO_ID, recorded.videoFileId)
                 .putExtra(EXTRA_NAME, recorded.name)
-                .putExtra(EXTRA_FROM_START, fromStart))
+                .putExtra(EXTRA_FROM_START, fromStart)
+                .putExtra(EXTRA_RECORDING, recorded.isRecording))
             activity.overridePendingTransition(R.anim.black_in, R.anim.black_out)
         }
 

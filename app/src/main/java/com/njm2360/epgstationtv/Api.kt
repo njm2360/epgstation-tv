@@ -36,7 +36,9 @@ class Recorded(
     val thumbnailId: Int?,
     val videoFileId: Int?,
     val videoSize: Long,
-)
+) {
+    val isDeletable get() = !isProtected && !isRecording
+}
 
 class Program(
     val id: Long,
@@ -174,10 +176,21 @@ object Api {
         return (0 until programs.length()).map { parseProgram(programs.getJSONObject(it)) }
     }
 
+    /** 録画中の番組を含む。/recordedは録画中の番組を返さない。2つの取得の間に録画が終わった番組は両方に入るので、後に取得した/recordedの方を使う */
     fun recorded(): List<Recorded> {
-        val records = JSONObject(get("/recorded?isHalfWidth=true&limit=10000")).getJSONArray("records")
+        val recording = recordedList("/recording")
+        return (recordedList("/recorded") + recording).distinctBy { it.id }
+    }
+
+    private fun recordedList(path: String): List<Recorded> {
+        val records = JSONObject(get("$path?isHalfWidth=true&limit=10000")).getJSONArray("records")
         return (0 until records.length()).map { parseRecorded(records.getJSONObject(it)) }
     }
+
+    fun isRecording(recordedId: Int) = JSONObject(get("/recorded/$recordedId?isHalfWidth=true")).getBoolean("isRecording")
+
+    /** ミリ秒。録画中のファイルは今までに録画した長さ */
+    fun videoDuration(videoFileId: Int) = (JSONObject(get("/videos/$videoFileId/duration")).getDouble("duration") * 1000).toLong()
 
     /** 録画用ストレージの空き容量（バイト） */
     fun storageAvailable(): Long {
