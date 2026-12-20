@@ -120,7 +120,7 @@ class HomeActivity : AppCompatActivity() {
             if (i == 2) {
                 toggleNotify()
                 refresh()
-            } else if (i == 0) showInput("サーバーURL", Api.serverUrl.ifEmpty { "https://" }) {
+            } else if (i == 0) showInput("サーバーURL", Api.serverUrl.ifEmpty { "http://" }) {
                 if (Api.setServerUrl(it)) refresh() else toast("URLが正しくありません")
             } else showInput("CA証明書URL", "http://") { url ->
                 worker.execute {

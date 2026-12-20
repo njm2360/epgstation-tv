@@ -75,7 +75,7 @@ adb install epgstation-tv-<バージョン>.apk
 
 | 項目 | 内容 |
 | --- | --- |
-| サーバーURL | EPGStationのURLを `https://example.com/epgstation` の形式で入力します。`/api` は付けません |
+| サーバーURL | EPGStationのURLを `http://192.168.1.10:8888` や `https://epgstation.example.com` の形式で入力します |
 | CA証明書 | プライベートCAの証明書を使うサーバーの場合に、CA証明書ファイルを置いたhttpのURLを入力します。アプリはそのCAをインポートして信頼します。空のまま決定すると取り込んだ証明書を削除します |
 | 更新の通知 | 「する」の場合、起動時にGitHubのReleasesで新しいバージョンを確認して知らせます |
 
