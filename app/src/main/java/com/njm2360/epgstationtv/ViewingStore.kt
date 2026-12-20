@@ -32,4 +32,8 @@ class ViewingStore(context: Context) {
     fun captionsOn() = prefs.getBoolean("captions", true)
 
     fun saveCaptionsOn(on: Boolean) = prefs.edit().putBoolean("captions", on).apply()
+
+    fun clockOn() = prefs.getBoolean("clock", false)
+
+    fun saveClockOn(on: Boolean) = prefs.edit().putBoolean("clock", on).apply()
 }

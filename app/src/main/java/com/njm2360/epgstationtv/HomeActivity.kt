@@ -26,6 +26,7 @@ class HomeActivity : AppCompatActivity() {
     private val worker = Worker(this, "Settings")
     private val repeatThrottle = KeyRepeatThrottle()
     private var waitingRelease: Release? = null
+    private val store by lazy { ViewingStore(this) }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -116,10 +117,14 @@ class HomeActivity : AppCompatActivity() {
             SettingRow("サーバーURL", { Api.serverUrl.ifEmpty { "未設定" } }),
             SettingRow("CA証明書", { if (Api.hasCa) "取り込み済み" else "なし" }),
             SettingRow("更新の通知", { if (Updater.notifyOn(this)) "する" else "しない" }, listOf("する", "しない")) { Updater.setNotifyOn(this, it < 0) },
+            SettingRow("時計表示", { if (store.clockOn()) "する" else "しない" }, listOf("する", "しない")) { store.saveClockOn(it < 0) },
         )
         refresh = showSettings("設定", null, rows) { i ->
             if (i == 2) {
                 toggleNotify()
+                refresh()
+            } else if (i == 3) {
+                store.saveClockOn(!store.clockOn())
                 refresh()
             } else if (i == 0) showInput("サーバーURL", Api.serverUrl.ifEmpty { "http://" }) {
                 if (Api.setServerUrl(it)) refresh() else toast("URLが正しくありません")

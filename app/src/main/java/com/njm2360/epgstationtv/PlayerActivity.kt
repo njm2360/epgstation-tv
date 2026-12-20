@@ -15,6 +15,7 @@ import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.view.WindowManager
 import android.widget.FrameLayout
+import android.widget.TextClock
 import androidx.annotation.OptIn
 import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.Lifecycle
@@ -54,6 +55,7 @@ abstract class PlayerActivity : AppCompatActivity() {
         playerView = PlayerView(this).apply { useController = false }
         val root = FrameLayout(this)
         root.addView(playerView, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
+        if (store.clockOn()) root.addView(buildClock(), FrameLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT, Gravity.BOTTOM or Gravity.START))
         timeBar = buildTimeBar()
         root.addView(timeBar, FrameLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT, Gravity.TOP))
         setContentView(root)
@@ -66,6 +68,18 @@ abstract class PlayerActivity : AppCompatActivity() {
 
     /** onCreateの中で1回呼ぶ */
     protected abstract fun mediaSourceFactory(): MediaSource.Factory
+
+    /** 字幕は画面の下端から30dpより上に出るので、字幕と重ならないように高さを約30dpにして左下の角に付ける */
+    private fun buildClock() = TextClock(this).apply {
+        format12Hour = "H:mm"
+        format24Hour = "H:mm"
+        textSize = 24f
+        // 白い映像の上でもコントラスト比4.5以上になる濃さ
+        setTextColor(0xFFE6E6E6.toInt())
+        setBackgroundColor(0x99000000.toInt())
+        includeFontPadding = false
+        setPadding(dp(8), dp(1), dp(8), dp(1))
+    }
 
     private fun buildTimeBar() = FrameLayout(this).apply {
         background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(0xF2F4F5F6.toInt(), 0xF2C9CDD1.toInt()))
