@@ -436,7 +436,54 @@ private fun LinearLayout.setLoop() {
     link(items.last(), KeyEvent.KEYCODE_DPAD_DOWN, items.first())
 }
 
-/** サブメニューと確認。[content]は項目の上に出す。[horizontal]は確認用の横並び。動作がnullの項目は選べない。[loop]は縦並びの端で上下キーを押した場合に反対側の端へ移る */
+/** 左右キーで[onSide]に-1・1を渡す。左右キーではフォーカスを動かさない */
+private fun View.setOnSideKey(onSide: (Int) -> Unit) = setOnKeyListener { _, keyCode, event ->
+    val delta = when (keyCode) {
+        KeyEvent.KEYCODE_DPAD_LEFT -> -1
+        KeyEvent.KEYCODE_DPAD_RIGHT -> 1
+        else -> return@setOnKeyListener false
+    }
+    if (event.action == KeyEvent.ACTION_DOWN) onSide(delta)
+    true
+}
+
+/** サブメニューの先頭に置き、左右キーで値を変える行。[move]は-1・1を受け取る。[canMove]がfalseの向きは矢印を消す */
+class AdjustRow(val label: String, val value: () -> String, val canMove: (Int) -> Boolean, val move: (Int) -> Unit) {
+    /** 行の表示を更新する。値がキー以外で変わった場合にも呼ぶ */
+    var refresh = {}
+}
+
+private fun Context.adjustView(row: AdjustRow) = LinearLayout(this).apply {
+    fun cell(text: String) = label(17f).apply {
+        this.text = text
+        gravity = Gravity.CENTER
+        maxLines = 1
+    }
+    val left = cell("◀")
+    val value = cell("")
+    val right = cell("▶")
+    isFocusable = true
+    background = cursorBackground()
+    setPadding(dp(16), dp(8), dp(16), dp(8))
+    addView(label(17f).apply { text = row.label }, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+    addView(left)
+    addView(value, LinearLayout.LayoutParams(dp(64), WRAP_CONTENT))
+    addView(right)
+    row.refresh = {
+        value.text = row.value()
+        left.visibility = if (row.canMove(-1)) View.VISIBLE else View.INVISIBLE
+        right.visibility = if (row.canMove(1)) View.VISIBLE else View.INVISIBLE
+    }
+    row.refresh()
+    setOnSideKey { delta ->
+        if (row.canMove(delta)) {
+            row.move(delta)
+            row.refresh()
+        }
+    }
+}
+
+/** サブメニューと確認。[adjust]は項目の先頭に置き、最初のカーソルにする。[content]は項目の上に出す。[horizontal]は確認用の横並び。動作がnullの項目は選べない。[loop]は縦並びの端で上下キーを押した場合に反対側の端へ移る */
 fun Context.showMenu(
     title: String?,
     items: List<Pair<CharSequence, (() -> Unit)?>>,
@@ -451,6 +498,7 @@ fun Context.showMenu(
             linePitch(22)
         }
     },
+    adjust: AdjustRow? = null,
     loop: Boolean = false,
 ) {
     val list = LinearLayout(this).apply {
@@ -463,9 +511,11 @@ fun Context.showMenu(
         content?.let { addView(it) }
         addView(list)
     }
-    val select = if (items.count { it.second != null } < 2) null else if (horizontal) Key.LEFT_RIGHT else Key.UP_DOWN
+    val select = if (items.count { it.second != null } + (if (adjust != null) 1 else 0) < 2) null else if (horizontal) Key.LEFT_RIGHT else Key.UP_DOWN
     // 項目が画面の高さに収まらない場合は、カーソルに合わせてスクロールする
     val dialog = popup(title, ScrollView(this).apply { addView(body) }, widthDp, popupKeys(select))
+    val adjustView = adjust?.let { adjustView(it) }?.apply { setOnClickListener { dialog.dismiss() } }
+    adjustView?.let { list.addView(it, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT)) }
     val views = items.map { (text, action) ->
         label(17f).apply {
             this.text = text
@@ -489,7 +539,7 @@ fun Context.showMenu(
     }
     if (loop) list.setLoop()
     dialog.show()
-    (views.drop(focus) + views).firstOrNull { it.isFocusable }?.requestFocus()
+    (adjustView ?: (views.drop(focus) + views).firstOrNull { it.isFocusable })?.requestFocus()
 }
 
 /** [choices]がある場合は選択肢を並べ、[value]と同じものを塗る。[side]は左右キーで-1・1を受け取る */
@@ -525,17 +575,9 @@ fun Context.showSettings(title: String, button: String?, rows: List<SettingRow>,
             setPadding(dp(16), dp(6), dp(8), dp(6))
             addView(label(17f).apply { text = row.label }, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
             cells.forEach { addView(it, LinearLayout.LayoutParams(dp(300) / cells.size, WRAP_CONTENT)) }
-            setOnKeyListener { _, keyCode, event ->
-                val delta = when (keyCode) {
-                    KeyEvent.KEYCODE_DPAD_LEFT -> -1
-                    KeyEvent.KEYCODE_DPAD_RIGHT -> 1
-                    else -> return@setOnKeyListener false
-                }
-                if (event.action == KeyEvent.ACTION_DOWN && row.side != null) {
-                    row.side.invoke(delta)
-                    refresh()
-                }
-                true
+            setOnSideKey { delta ->
+                row.side?.invoke(delta)
+                refresh()
             }
         }
         val update = {

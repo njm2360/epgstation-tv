@@ -45,7 +45,18 @@ class PlaybackActivity : PlayerActivity() {
     private var trickLevel = 0
     private var stepAt = 0L
 
+    /** 通常再生の速度。早送り・早戻しの後もこの速度に戻す */
+    private var speed = NORMAL_SPEED
+
+    override val submenuAdjust = AdjustRow(
+        "再生速度",
+        value = ::speedText,
+        canMove = { SPEEDS.indexOf(speed) + it in SPEEDS.indices },
+        move = { setSpeed(SPEEDS[SPEEDS.indexOf(speed) + it]) },
+    )
+
     private lateinit var stateMark: StateMarkView
+    private lateinit var speedLabel: TextView
     private lateinit var errorText: TextView
     private lateinit var titleText: TextView
     private lateinit var startText: TextView
@@ -179,6 +190,16 @@ class PlaybackActivity : PlayerActivity() {
         showTimeBar()
     }
 
+    private fun speedText() = "${speed}倍"
+
+    private fun setSpeed(value: Float) {
+        Log.i(TAG, "speed $speed -> $value")
+        speed = value
+        if (trickLevel == 0) player.playbackParameters = PlaybackParameters(speed)
+        submenuAdjust.refresh()
+        updateTimeBar()
+    }
+
     /** 早戻しは負 */
     private fun trickRate() = when {
         trickLevel > 0 -> RATES[trickLevel - 1]
@@ -202,7 +223,7 @@ class PlaybackActivity : PlayerActivity() {
             stepAt = SystemClock.elapsedRealtime() - FRAME_INTERVAL_MS
             step.run()
         } else {
-            player.playbackParameters = PlaybackParameters(trickRate())
+            player.playbackParameters = PlaybackParameters(if (level == 0) speed else trickRate())
             player.playWhenReady = true
         }
         showTimeBar()
@@ -223,6 +244,7 @@ class PlaybackActivity : PlayerActivity() {
     /** 上に番組名、その下に左から再生状態・経過時間・再生位置・総再生時間 */
     override fun buildTimeBarContent(): View {
         stateMark = StateMarkView(this, RATES.size)
+        speedLabel = label(20f)
         errorText = stateLabel(20f).apply {
             text = "再生できません"
             visibility = View.GONE
@@ -238,6 +260,7 @@ class PlaybackActivity : PlayerActivity() {
         val bottom = LinearLayout(this).apply {
             gravity = Gravity.CENTER_VERTICAL
             addView(stateMark, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT))
+            addView(speedLabel, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { leftMargin = dp(8) })
             addView(errorText)
             addView(startText, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { leftMargin = dp(16) })
             addView(progress, LinearLayout.LayoutParams(0, dp(8), 1f).apply { setMargins(dp(16), 0, dp(16), 0) })
@@ -255,6 +278,8 @@ class PlaybackActivity : PlayerActivity() {
 
     override fun updateTimeBar() {
         stateMark.show(trickLevel, paused = !player.playWhenReady)
+        speedLabel.text = speedText()
+        speedLabel.visibility = if (speed == NORMAL_SPEED || trickLevel != 0 || player.playerError != null) View.GONE else View.VISIBLE
         val position = player.currentPosition
         val duration = durationMs()
         startText.text = formatDuration(position)
@@ -263,8 +288,9 @@ class PlaybackActivity : PlayerActivity() {
     }
 
     override fun onTick() {
-        // シークを繰り返さない段の早送りは、最新の位置に追いついたら通常再生に戻す
+        // シークを繰り返さない段の早送りと、等速より速い再生は、最新の位置に追いついたら等速の通常再生に戻す
         if (recording && trickLevel > 0 && !isStepping() && player.currentPosition >= seekLimit()) setTrickLevel(0)
+        if (recording && trickLevel == 0 && speed > NORMAL_SPEED && player.currentPosition >= seekLimit()) setSpeed(NORMAL_SPEED)
     }
 
     override fun onStart() {
@@ -294,6 +320,11 @@ class PlaybackActivity : PlayerActivity() {
         private const val EXTRA_FROM_START = "from_start"
         private const val EXTRA_RECORDING = "recording"
         private const val WATCHED_MS = 30_000L
+
+        private const val NORMAL_SPEED = 1f
+
+        /** 2倍では、実機で表示されるコマが毎秒10程度に減る */
+        private val SPEEDS = listOf(0.8f, NORMAL_SPEED, 1.3f, 1.6f)
 
         /** 段ごとの倍速 */
         private val RATES = listOf(2f, 10f, 30f, 60f, 120f)

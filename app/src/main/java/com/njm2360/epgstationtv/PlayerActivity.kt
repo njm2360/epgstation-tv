@@ -139,7 +139,9 @@ abstract class PlayerActivity : AppCompatActivity() {
 
     // ----音声と字幕----
 
-    protected fun showSubmenu() = showMenu("サブメニュー", submenuItems())
+    protected fun showSubmenu() = showMenu("サブメニュー", submenuItems(), adjust = submenuAdjust)
+
+    protected open val submenuAdjust: AdjustRow? = null
 
     protected open fun submenuItems(): List<Pair<String, (() -> Unit)?>> {
         val audio = audioTracks()
