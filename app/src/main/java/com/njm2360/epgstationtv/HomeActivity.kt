@@ -16,11 +16,12 @@ import androidx.appcompat.app.AppCompatActivity
 class HomeActivity : AppCompatActivity() {
 
     private val items = listOf(
-        "番組表" to EpgActivity::class.java,
-        "録画一覧" to RecordedListActivity::class.java,
-        "予約一覧" to ReserveListActivity::class.java,
+        "テレビ" to { LiveActivity.start(this) },
+        "番組表" to { startActivity(Intent(this, EpgActivity::class.java)) },
+        "録画一覧" to { startActivity(Intent(this, RecordedListActivity::class.java)) },
+        "予約一覧" to { startActivity(Intent(this, ReserveListActivity::class.java)) },
     )
-    private var cursor = 1
+    private var cursor = 2
     private val tiles = mutableListOf<TextView>()
     private val worker = Worker(this, "Settings")
     private val repeatThrottle = KeyRepeatThrottle()
@@ -35,7 +36,7 @@ class HomeActivity : AppCompatActivity() {
                 gravity = Gravity.CENTER
             }
             tiles += tile
-            row.addView(tile, LinearLayout.LayoutParams(dp(200), dp(130)).apply { setMargins(dp(14), 0, dp(14), 0) })
+            row.addView(tile, LinearLayout.LayoutParams(dp(200), dp(130)).apply { setMargins(dp(10), 0, dp(10), 0) })
         }
         val version = label(HEADER_TEXT_SP, MARK_GREY).apply { text = "Ver ${BuildConfig.VERSION_NAME}" }
         setContentView(screen(header(screenTitle("ホーム"), version), row, keyGuide(Key.OK to "決定", Key.MENU to "設定", Key.BACK to "終了")))
@@ -95,7 +96,7 @@ class HomeActivity : AppCompatActivity() {
             KeyEvent.KEYCODE_DPAD_LEFT -> if (cursor > 0) cursor--
             KeyEvent.KEYCODE_DPAD_RIGHT -> if (cursor < items.size - 1) cursor++
             KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER ->
-                if (Api.serverUrl.isEmpty()) openSettings() else startActivity(Intent(this, items[cursor].second))
+                if (Api.serverUrl.isEmpty()) openSettings() else items[cursor].second()
             KeyEvent.KEYCODE_MENU -> openSettings()
             else -> return super.dispatchKeyEvent(event)
         }

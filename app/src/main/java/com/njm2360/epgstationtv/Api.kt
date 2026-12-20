@@ -57,8 +57,10 @@ class Program(
 /** [number]は3桁のチャンネル番号 */
 class Channel(val name: String, val number: String)
 
-/** 番組表の1列。programsは開始時刻順 */
-class Column(val channelId: Long, val name: String, val number: String, val programs: List<Program>)
+/** 番組表の1列。[networkId]は同じ局のサービスで共通。[programs]は開始時刻順。[isMain]は局を代表するサービス（ネットワーク内でserviceIdが最小のテレビサービス） */
+data class Column(val channelId: Long, val networkId: Int, val name: String, val number: String, val isMain: Boolean, val programs: List<Program>) {
+    fun programAt(time: Long) = programs.firstOrNull { time in it.startAt until it.endAt }
+}
 
 class Reserve(
     val id: Int,
@@ -73,7 +75,15 @@ class Reserve(
     val name: String,
     val description: String,
     val extended: String,
-)
+) {
+    /** 録画がチューナーを使っているか。EPGStationは開始時刻の15秒前からチューナーを使う */
+    fun isRecordingAt(time: Long) = !isSkip && !isOverlap && !isConflict && time in startAt - RECORDING_LEAD_MS until endAt
+
+    private companion object {
+        /** 15秒に、サーバーとの時計のずれの分を足す */
+        const val RECORDING_LEAD_MS = 20_000L
+    }
+}
 
 /** 条件はtimesの先頭だけを持つ。Web画面で作ったルールは放送局・時間帯が無いことがある */
 class Rule(
@@ -93,6 +103,9 @@ object Api {
     private lateinit var prefs: SharedPreferences
 
     @Volatile private var base = ""
+
+    /** 設定変更時に取り直す */
+    @Volatile private var liveMode: Int? = null
 
     // 再生（OkHttpDataSource）とも接続を共有する。設定変更時に作り直す
     @Volatile var http: OkHttpClient = OkHttpClient()
@@ -135,6 +148,7 @@ object Api {
 
     private fun apply() {
         base = "$serverUrl/api"
+        liveMode = null
         http = OkHttpClient.Builder()
             .connectTimeout(10, TimeUnit.SECONDS)
             .readTimeout(15, TimeUnit.SECONDS)
@@ -158,6 +172,18 @@ object Api {
     private const val KEY_CA = "ca"
 
     fun videoUrl(videoFileId: Int) = "$base/videos/$videoFileId"
+
+    /** 無変換のライブ配信。サーバーの設定に無変換が無い場合は例外 */
+    fun liveUrl(channelId: Long): String {
+        val mode = liveMode ?: loadLiveMode().also { liveMode = it }
+        return "$base/streams/live/$channelId/m2ts?mode=$mode"
+    }
+
+    /** EPGStationのconfigのstream.live.ts.m2tsの中の、無変換の項目の位置 */
+    private fun loadLiveMode(): Int {
+        val modes = JSONObject(get("/config")).getJSONObject("streamConfig").getJSONObject("live").getJSONObject("ts").getJSONArray("m2ts")
+        return (0 until modes.length()).firstOrNull { modes.getJSONObject(it).getBoolean("isUnconverted") } ?: throw IOException("no unconverted live stream")
+    }
 
     /** キーは放送局ID */
     fun channels(): Map<Long, Channel> {
@@ -213,20 +239,22 @@ object Api {
         send(Request.Builder().url("$base/recorded/$id/$path").put(ByteArray(0).toRequestBody()).build())
     }
 
-    /** 地上波の番組表。[all]がfalseの場合は1局1列（ネットワーク内でserviceIdが最小のテレビサービス）。3桁番号順。EPGStationは番組の無いサービスを返さない */
+    /** 地上波の番組表。[all]がfalseの場合は1局1列（[Column.isMain]）。3桁番号順。EPGStationは番組の無いサービスを返さない */
     fun schedules(startAt: Long, endAt: Long, all: Boolean): List<Column> {
         val array = JSONArray(get("/schedules?startAt=$startAt&endAt=$endAt&isHalfWidth=true&GR=true&BS=false&CS=false&SKY=false"))
         val tv = (0 until array.length()).map { array.getJSONObject(it) }
             .filter { it.getJSONObject("channel").optInt("type") == 1 }
-        val shown = if (all) tv else tv.groupBy { it.getJSONObject("channel").getInt("networkId") }.values
+        val main = tv.groupBy { it.getJSONObject("channel").getInt("networkId") }.values
             .map { schedules -> schedules.minBy { it.getJSONObject("channel").getInt("serviceId") } }
-        return shown.map { s ->
+        return (if (all) tv else main).map { s ->
             val channel = s.getJSONObject("channel")
             val programs = s.getJSONArray("programs")
             Column(
                 channelId = channel.getLong("id"),
+                networkId = channel.getInt("networkId"),
                 name = channel.getString("name"),
                 number = channelNumber(channel),
+                isMain = s in main,
                 programs = (0 until programs.length()).map { parseProgram(programs.getJSONObject(it)) }.sortedBy { it.startAt },
             )
         }.sortedBy { it.number }
@@ -316,7 +344,7 @@ object Api {
         return BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply { inSampleSize = sample })
     }
 
-    fun logo(channelId: Long): Bitmap? {
+    private fun logo(channelId: Long): Bitmap? {
         val request = Request.Builder().url("$base/channels/$channelId/logo").build()
         val bytes = http.newCall(request).execute().use {
             if (!it.isSuccessful) throw IOException("HTTP ${it.code}")
@@ -324,6 +352,16 @@ object Api {
         }
         return BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
     }
+
+    /** 取得できない放送局は含めない */
+    fun logos(columns: List<Column>): Map<Long, Bitmap> = columns.mapNotNull { column ->
+        try {
+            logo(column.channelId)?.let { column.channelId to it }
+        } catch (e: Exception) {
+            Log.w("Logo", "${column.channelId}: ${e.message}")
+            null
+        }
+    }.toMap()
 
     private fun get(path: String): String {
         val request = Request.Builder().url(base + path).build()

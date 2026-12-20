@@ -3,47 +3,32 @@ package com.njm2360.epgstationtv
 import android.app.Activity
 import android.content.Intent
 import android.content.res.ColorStateList
-import android.graphics.Color
-import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
-import android.os.Handler
-import android.os.Looper
 import android.os.SystemClock
-import android.text.TextUtils
 import android.util.Log
 import android.view.Gravity
 import android.view.KeyEvent
 import android.view.View
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
-import android.view.WindowManager
-import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.TextView
 import androidx.annotation.OptIn
-import androidx.appcompat.app.AppCompatActivity
-import androidx.lifecycle.Lifecycle
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
-import androidx.media3.common.TrackSelectionOverride
-import androidx.media3.common.Tracks
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.okhttp.OkHttpDataSource
-import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
-import androidx.media3.ui.PlayerView
 
 @OptIn(UnstableApi::class)
-class PlaybackActivity : AppCompatActivity() {
+class PlaybackActivity : PlayerActivity() {
 
-    private lateinit var player: ExoPlayer
-    private lateinit var playerView: PlayerView
-    private lateinit var store: ViewingStore
-    private val handler = Handler(Looper.getMainLooper())
+    override val tag = TAG
+    override val timeBarGravity = Gravity.BOTTOM
     private val worker = Worker(this, TAG)
     private var recordedId = 0
     private var videoId = 0
@@ -56,41 +41,23 @@ class PlaybackActivity : AppCompatActivity() {
     private var recordedAt = 0L
     private var ended = false
     private var started = false
-    private var captionsOn = true
 
     /** 正は早送り、負は早戻しの段。0は通常再生 */
     private var trickLevel = 0
     private var stepAt = 0L
 
-    private lateinit var timeBar: View
     private lateinit var stateText: TextView
-    private lateinit var elapsedText: TextView
-    private lateinit var durationText: TextView
+    private lateinit var titleText: TextView
+    private lateinit var startText: TextView
+    private lateinit var endText: TextView
     private lateinit var progress: ProgressBar
 
     override fun onCreate(savedInstanceState: Bundle?) {
-        super.onCreate(savedInstanceState)
-        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        store = ViewingStore(this)
         recordedId = intent.getIntExtra(EXTRA_RECORDED_ID, 0)
         videoId = intent.getIntExtra(EXTRA_VIDEO_ID, 0)
         recording = intent.getBooleanExtra(EXTRA_RECORDING, false)
-
-        playerView = PlayerView(this).apply { useController = false }
-        val root = FrameLayout(this)
-        root.addView(playerView, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
-        timeBar = buildTimeBar(intent.getStringExtra(EXTRA_NAME).orEmpty())
-        root.addView(timeBar, FrameLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT, Gravity.BOTTOM))
-        setContentView(root)
-
-        // 録画のMPEG-2はインターレースで、Fire TVのハードウェアデコーダがインターレース解除する
-        // OkHttpを使う理由とRangeの区切り方はChunkedRangeDataSourceを参照
-        val http = ChunkedRangeDataSource.Factory(OkHttpDataSource.Factory(Api.http)) { recording }
-        player = ExoPlayer.Builder(this)
-            .setMediaSourceFactory(DefaultMediaSourceFactory(http, BroadcastTsExtractorsFactory(recording)))
-            .build()
-        playerView.player = player
-        setCaptionsOn(store.captionsOn())
+        super.onCreate(savedInstanceState)
+        titleText.text = programName(intent.getStringExtra(EXTRA_NAME).orEmpty())
         player.addListener(object : Player.Listener {
             override fun onPlaybackStateChanged(state: Int) {
                 // 映像が出る前に消えないように、最初のSTATE_READYから5秒表示する
@@ -130,45 +97,11 @@ class PlaybackActivity : AppCompatActivity() {
         showTimeBar()
     }
 
-    private fun buildTimeBar(name: String): View {
-        val title = label(22f).apply {
-            this.text = programName(name)
-            maxLines = 1
-            ellipsize = TextUtils.TruncateAt.END
-        }
-        stateText = label(20f).apply {
-            setTextColor(Color.WHITE)
-            background = rounded(MARK_BLUE, 3)
-            setPadding(dp(12), dp(3), dp(12), dp(3))
-        }
-        elapsedText = label(20f)
-        durationText = label(20f)
-        progress = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
-            max = 1000
-            progressTintList = ColorStateList.valueOf(MARK_BLUE)
-            progressBackgroundTintList = ColorStateList.valueOf(0xFF8E9399.toInt())
-        }
-
-        val top = LinearLayout(this).apply {
-            gravity = Gravity.CENTER_VERTICAL
-            addView(stateText)
-            addView(title, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f).apply { leftMargin = dp(16) })
-        }
-        val bottom = LinearLayout(this).apply {
-            gravity = Gravity.CENTER_VERTICAL
-            addView(elapsedText)
-            addView(progress, LinearLayout.LayoutParams(0, dp(8), 1f).apply { setMargins(dp(16), 0, dp(16), 0) })
-            addView(durationText)
-        }
-        return LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(0xF2F4F5F6.toInt(), 0xF2C9CDD1.toInt()))
-            setPadding(dp(32), dp(16), dp(32), dp(20))
-            addView(top)
-            addView(bottom, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = dp(8) })
-            visibility = View.GONE
-        }
-    }
+    // OkHttpを使う理由とRangeの区切り方はChunkedRangeDataSourceを参照
+    override fun mediaSourceFactory() = DefaultMediaSourceFactory(
+        ChunkedRangeDataSource.Factory(OkHttpDataSource.Factory(Api.http)) { recording },
+        BroadcastTsExtractorsFactory(recording),
+    )
 
     private val repeatThrottle = KeyRepeatThrottle()
 
@@ -187,53 +120,11 @@ class PlaybackActivity : AppCompatActivity() {
             KeyEvent.KEYCODE_MEDIA_REWIND -> setTrickLevel(if (trickLevel < 0) maxOf(trickLevel - 1, -RATES.size) else -1)
             KeyEvent.KEYCODE_DPAD_RIGHT -> seekBy(30_000)
             KeyEvent.KEYCODE_DPAD_LEFT -> seekBy(-10_000)
-            KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN ->
-                if (timeBar.isOpen) hideTimeBar.run() else showTimeBar()
-            KeyEvent.KEYCODE_MENU -> {
-                val audio = audioTracks()
-                showMenu("サブメニュー", listOf(
-                    "音声" to if (audio.size > 1) ({ showAudioChoices(audio) }) else null,
-                    "字幕" to { showCaptionChoices() },
-                ))
-            }
+            KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN -> toggleTimeBar()
+            KeyEvent.KEYCODE_MENU -> showSubmenu()
             else -> return super.dispatchKeyEvent(event)
         }
         return true
-    }
-
-    /** 主音声を先頭にする */
-    private fun audioTracks() = player.currentTracks.groups
-        .filter { it.type == C.TRACK_TYPE_AUDIO }
-        .sortedByDescending { it.getTrackFormat(0).roleFlags and C.ROLE_FLAG_MAIN != 0 }
-
-    /** 早送り・早戻し中は音声トラックが止まっていて選択状態を持たないので、現在の音声は指定から求める。指定が無い場合は主音声 */
-    private fun showAudioChoices(tracks: List<Tracks.Group>) {
-        val current = tracks.indexOfFirst { it.mediaTrackGroup in player.trackSelectionParameters.overrides }
-        showMenu("音声", tracks.mapIndexed { i, track ->
-            val name = if (i == 0) "主音声" else if (tracks.size == 2) "副音声" else "副音声$i"
-            name to {
-                Log.i(TAG, "audio $name")
-                player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
-                    .setOverrideForType(TrackSelectionOverride(track.mediaTrackGroup, 0)).build()
-            }
-        }, focus = current.coerceAtLeast(0))
-    }
-
-    private fun showCaptionChoices() {
-        val choices = listOf(true to "入", false to "切")
-        showMenu("字幕", choices.map { (on, text) ->
-            text to {
-                setCaptionsOn(on)
-                store.saveCaptionsOn(on)
-            }
-        }, focus = choices.indexOfFirst { it.first == captionsOn })
-    }
-
-    /** 字幕のトラックは選んだまま、表示だけを切り替える */
-    private fun setCaptionsOn(on: Boolean) {
-        Log.i(TAG, "captions $on")
-        captionsOn = on
-        playerView.subtitleView?.visibility = if (on) View.VISIBLE else View.INVISIBLE
     }
 
     /** 録画中に再生を始めた場合、プレーヤーの長さは使えない（BroadcastTsExtractorsFactory.GrowingExtractor参照） */
@@ -274,7 +165,7 @@ class PlaybackActivity : AppCompatActivity() {
             }
             worker.post {
                 handler.removeCallbacks(pollRecording)
-                if (recording && lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) handler.postDelayed(pollRecording, POLL_INTERVAL_MS)
+                if (recording && isStarted) handler.postDelayed(pollRecording, POLL_INTERVAL_MS)
             }
         }
     }
@@ -328,20 +219,38 @@ class PlaybackActivity : AppCompatActivity() {
         if (target == 0L || target == limit) setTrickLevel(0)
     }
 
+    override fun buildTimeBarContent(): View {
+        stateText = stateLabel(20f)
+        titleText = titleLabel()
+        startText = label(20f)
+        endText = label(20f)
+        progress = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
+            max = 1000
+            progressTintList = ColorStateList.valueOf(MARK_BLUE)
+            progressBackgroundTintList = ColorStateList.valueOf(0xFF8E9399.toInt())
+        }
+        val top = LinearLayout(this).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            addView(stateText)
+            addView(titleText, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f).apply { leftMargin = dp(16) })
+        }
+        val bottom = LinearLayout(this).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            addView(startText)
+            addView(progress, LinearLayout.LayoutParams(0, dp(8), 1f).apply { setMargins(dp(16), 0, dp(16), 0) })
+            addView(endText)
+        }
+        return LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            addView(top)
+            addView(bottom, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = dp(8) })
+        }
+    }
+
     /** 最初のSTATE_READYまでと、一時停止中・早送り/早戻し中・エラー後は消さない */
-    private fun showTimeBar() {
-        timeBar.setOpen(true, slideFrom = dp(TIME_BAR_SLIDE_DP).toFloat())
-        updateTimeBar()
-        handler.removeCallbacks(hideTimeBar)
-        if (started && player.playerError == null && player.playWhenReady && trickLevel == 0) handler.postDelayed(hideTimeBar, TIME_BAR_MS)
-    }
+    override fun isTimeBarPinned() = !started || player.playerError != null || !player.playWhenReady || trickLevel != 0
 
-    private val hideTimeBar: Runnable = Runnable {
-        handler.removeCallbacks(hideTimeBar)
-        timeBar.setOpen(false, slideFrom = dp(TIME_BAR_SLIDE_DP).toFloat(), closeMs = TIME_BAR_CLOSE_MS)
-    }
-
-    private fun updateTimeBar() {
+    override fun updateTimeBar() {
         if (player.playerError == null) stateText.text = when {
             // 段の位置を塗る。早送り4段目は▷▷▷▶▷
             trickLevel > 0 -> (1..RATES.size).joinToString("") { if (it == trickLevel) "▶" else "▷" }
@@ -351,28 +260,22 @@ class PlaybackActivity : AppCompatActivity() {
         }
         val position = player.currentPosition
         val duration = durationMs()
-        elapsedText.text = formatDuration(position)
-        durationText.text = if (duration == C.TIME_UNSET) "--:--" else formatDuration(duration)
+        startText.text = formatDuration(position)
+        endText.text = if (duration == C.TIME_UNSET) "--:--" else formatDuration(duration)
         progress.progress = if (duration > 0) (position * 1000 / duration).toInt() else 0
     }
 
-    private val ticker = object : Runnable {
-        override fun run() {
-            // シークを繰り返さない段の早送りは、最新の位置に追いついたら通常再生に戻す
-            if (recording && trickLevel > 0 && !isStepping() && player.currentPosition >= seekLimit()) setTrickLevel(0)
-            if (timeBar.visibility == View.VISIBLE) updateTimeBar()
-            handler.postDelayed(this, TIME_TEXT_INTERVAL_MS)
-        }
+    override fun onTick() {
+        // シークを繰り返さない段の早送りは、最新の位置に追いついたら通常再生に戻す
+        if (recording && trickLevel > 0 && !isStepping() && player.currentPosition >= seekLimit()) setTrickLevel(0)
     }
 
     override fun onStart() {
         super.onStart()
-        handler.post(ticker)
         if (recording) handler.post(pollRecording)
     }
 
     override fun onStop() {
-        handler.removeCallbacks(ticker)
         handler.removeCallbacks(pollRecording)
         // 早送り・早戻しを止めて音声と速度を戻す。復帰時は一時停止にしておく
         if (trickLevel != 0) setTrickLevel(0)
@@ -386,17 +289,6 @@ class PlaybackActivity : AppCompatActivity() {
         super.onStop()
     }
 
-    override fun finish() {
-        super.finish()
-        overridePendingTransition(R.anim.black_in, R.anim.black_out)
-    }
-
-    override fun onDestroy() {
-        handler.removeCallbacksAndMessages(null)
-        player.release()
-        super.onDestroy()
-    }
-
     companion object {
         private const val TAG = "Playback"
         private const val EXTRA_RECORDED_ID = "recorded_id"
@@ -404,11 +296,6 @@ class PlaybackActivity : AppCompatActivity() {
         private const val EXTRA_NAME = "name"
         private const val EXTRA_FROM_START = "from_start"
         private const val EXTRA_RECORDING = "recording"
-        private const val TIME_BAR_MS = 5_000L
-        private const val TIME_BAR_CLOSE_MS = 250L
-        private const val TIME_BAR_SLIDE_DP = 40
-        /** 短くすると早送り中に数字が読めない */
-        private const val TIME_TEXT_INTERVAL_MS = 500L
         private const val WATCHED_MS = 30_000L
 
         /** 段ごとの倍速 */
@@ -420,16 +307,13 @@ class PlaybackActivity : AppCompatActivity() {
         private const val POLL_INTERVAL_MS = 5_000L
         private const val LATEST_MARGIN_MS = 5_000L
 
-        /** 前の画面を黒まで消してから出す。戻る時も同じ（finish） */
-        fun start(activity: Activity, recorded: Recorded, fromStart: Boolean) {
-            activity.startActivity(Intent(activity, PlaybackActivity::class.java)
+        fun start(activity: Activity, recorded: Recorded, fromStart: Boolean) =
+            start(activity, Intent(activity, PlaybackActivity::class.java)
                 .putExtra(EXTRA_RECORDED_ID, recorded.id)
                 .putExtra(EXTRA_VIDEO_ID, recorded.videoFileId)
                 .putExtra(EXTRA_NAME, recorded.name)
                 .putExtra(EXTRA_FROM_START, fromStart)
                 .putExtra(EXTRA_RECORDING, recorded.isRecording))
-            activity.overridePendingTransition(R.anim.black_in, R.anim.black_out)
-        }
 
         fun formatDuration(ms: Long): String {
             val s = ms / 1000

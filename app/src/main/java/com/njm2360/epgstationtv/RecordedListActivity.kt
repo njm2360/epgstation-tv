@@ -348,7 +348,7 @@ class RecordedListActivity : AppCompatActivity() {
                 setLineSpacing(0f, 1.2f)
             }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { setMargins(0, dp(12), 0, dp(4)) })
         }
-        showMenu("番組消去", listOf("消去" to { delete(programs) }, "キャンセル" to {}), focus = 1, horizontal = true, content = content)
+        showMenu("番組消去", listOf("消去" to { delete(programs) }, "キャンセル" to {}), focus = 1, horizontal = true, widthDp = 560, content = content)
     }
 
     private fun delete(programs: List<Recorded>) {

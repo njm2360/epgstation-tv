@@ -9,7 +9,7 @@
         <item name="android:windowBackground">@drawable/window_background</item>
     </style>
 
-    <!-- 画面の行き来。再生画面との行き来はPlaybackActivityで黒を挟むものに替える -->
+    <!-- 画面の行き来。再生・視聴画面との行き来はPlayerActivityで黒を挟むものに替える -->
     <style name="ScreenAnimation">
         <item name="android:activityOpenEnterAnimation">@anim/screen_enter</item>
         <item name="android:activityOpenExitAnimation">@anim/hold</item>

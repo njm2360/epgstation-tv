@@ -1,0 +1,385 @@
+package com.njm2360.epgstationtv
+
+import android.app.Activity
+import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.Color
+import android.net.Uri
+import android.os.Bundle
+import android.text.InputType
+import android.text.SpannableStringBuilder
+import android.text.Spanned
+import android.text.TextUtils
+import android.text.style.ForegroundColorSpan
+import android.text.style.TabStopSpan
+import android.util.Log
+import android.view.Gravity
+import android.view.KeyEvent
+import android.view.View
+import android.view.ViewGroup.LayoutParams.MATCH_PARENT
+import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
+import android.widget.ImageView
+import android.widget.LinearLayout
+import android.widget.TextView
+import android.widget.Toast
+import androidx.annotation.OptIn
+import androidx.media3.common.C
+import androidx.media3.common.MediaItem
+import androidx.media3.common.PlaybackException
+import androidx.media3.common.Player
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.datasource.HttpDataSource
+import androidx.media3.datasource.okhttp.OkHttpDataSource
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.exoplayer.source.MediaSource
+import androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy
+import androidx.media3.exoplayer.upstream.LoadErrorHandlingPolicy
+import java.util.concurrent.TimeUnit
+
+/**
+ * テレビの視聴画面
+ *
+ * 接続している間、サーバーのチューナーを1つ使う。画面を離れた時は接続を切ってチューナーを空ける
+ * 同じ放送局の録画や視聴とはチューナーを共用する。ほかの放送局でチューナーが埋まっている場合は選局できない
+ * 録画は視聴より優先され、チューナーが足りない場合は録画開始の少し前に視聴の接続が切られる
+ */
+@OptIn(UnstableApi::class)
+class LiveActivity : PlayerActivity() {
+
+    override val tag = TAG
+    override val timeBarGravity = Gravity.TOP
+    private val worker = Worker(this, TAG)
+
+    // 番組情報の取得で選局を待たせないよう別スレッドにする
+    private val scheduleWorker = Worker(this, TAG)
+
+    /** 0は未定。前回の放送局も指定も無い場合は、番組情報を取得した後に先頭の放送局にする */
+    private var channelId = 0L
+    private var columns = emptyList<Column>()
+    private var reserves = emptyList<Reserve>()
+    private var logos = emptyMap<Long, Bitmap>()
+
+    private lateinit var logoView: ImageView
+    private lateinit var keyText: TextView
+    private lateinit var titleText: TextView
+    private lateinit var channelText: TextView
+    private lateinit var periodText: TextView
+    private lateinit var stateText: TextView
+
+    /** 選局の後、最初のコマが出たか */
+    private var playing = false
+
+    /** 映らない理由。選局中と視聴中はnull */
+    private var failure: String? = null
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        channelId = intent.getLongExtra(EXTRA_CHANNEL_ID, store.lastChannel())
+        player.playWhenReady = true
+        player.addListener(object : Player.Listener {
+            override fun onPlaybackStateChanged(state: Int) {
+                if (state == Player.STATE_ENDED) onDisconnected("視聴できません")
+            }
+
+            override fun onRenderedFirstFrame() {
+                if (playing) return
+                Log.i(TAG, "playing channel=$channelId")
+                playing = true
+                if (timeBar.isOpen) showTimeBar()
+            }
+
+            override fun onPlayerError(error: PlaybackException) {
+                Log.w(TAG, "player error", error)
+                val body = (error.cause as? HttpDataSource.InvalidResponseCodeException)?.responseBody?.decodeToString().orEmpty()
+                // EPGStationは500で応答し、本文にMirakurunのエラーを入れる
+                onDisconnected(if ("Tuner Resource Unavailable" in body) NO_TUNER else "視聴できません")
+            }
+        })
+    }
+
+    // EPGStationは配信の開始を1つずつ処理する。ほかの選局がチューナーを待っている間（約12秒）と、自分の待ち時間の合計より長く待つ
+    private val http by lazy { Api.http.newBuilder().readTimeout(30, TimeUnit.SECONDS).build() }
+
+    override fun mediaSourceFactory(): MediaSource.Factory = DefaultMediaSourceFactory(
+        LiveDataSource.Factory(OkHttpDataSource.Factory(http)) { uri -> worker.post { reconnect(uri) } },
+        BroadcastTsExtractorsFactory(recording = false),
+    ).setLoadErrorHandlingPolicy(object : DefaultLoadErrorHandlingPolicy() {
+        // 選局の失敗は、サーバーが十数秒待った後の結果なので再試行しない
+        override fun getRetryDelayMsFor(loadErrorInfo: LoadErrorHandlingPolicy.LoadErrorInfo) = C.TIME_UNSET
+    })
+
+    // ----選局----
+
+    private fun select(id: Long, delayMs: Long = 0) {
+        Log.i(TAG, "select channel=$id")
+        channelId = id
+        store.saveLastChannel(id)
+        playing = false
+        failure = null
+        player.stop()
+        playerView.setKeepContentOnPlayerReset(false)
+        player.clearMediaItems()
+        // 音声の選択は放送局を替えると主音声に戻す
+        player.trackSelectionParameters = player.trackSelectionParameters.buildUpon().clearOverridesOfType(C.TRACK_TYPE_AUDIO).build()
+        showTimeBar()
+        handler.removeCallbacks(connect)
+        handler.postDelayed(connect, delayMs)
+    }
+
+    private val connect = Runnable {
+        val id = channelId
+        worker.execute {
+            val url = try {
+                Api.liveUrl(id)
+            } catch (e: Exception) {
+                Log.e(TAG, "live url failed", e)
+                null
+            }
+            worker.post {
+                if (id != channelId || !isStarted) return@post
+                if (url == null) return@post fail("視聴できません")
+                player.setMediaItem(MediaItem.fromUri(url))
+                player.prepare()
+            }
+        }
+    }
+
+    /** 音声・字幕の構成が変わった放送を読み直す。つなぎ直す間は最後のコマを残す */
+    private fun reconnect(uri: Uri) {
+        if (!isStarted || uri != player.currentMediaItem?.localConfiguration?.uri) return
+        Log.i(TAG, "streams changed channel=$channelId")
+        playing = false
+        playerView.setKeepContentOnPlayerReset(true)
+        player.setMediaItem(MediaItem.fromUri(uri))
+        player.prepare()
+    }
+
+    /** 一覧と上下キーで選べる放送局か。サブチャンネルは番組を放送している間だけ選べる */
+    private fun Column.isSelectable(now: Long) = isMain || programAt(now) != null
+
+    /** 前後の放送局。放送局は環状に並ぶ */
+    private fun selectNext(delta: Int) {
+        val now = System.currentTimeMillis()
+        val index = columns.indexOfFirst { it.channelId == channelId }
+        val next = (1..columns.size).map { columns[Math.floorMod(index + it * delta, columns.size)] }.firstOrNull { it.isSelectable(now) } ?: return
+        // 続けて押した場合に、通り過ぎる放送局へ接続しない
+        select(next.channelId, SELECT_DELAY_MS)
+    }
+
+    override fun submenuItems() = super.submenuItems() + listOf(
+        "3桁入力選局" to if (columns.isEmpty()) null else ::showNumberInput,
+        "枝番選局" to columns.firstOrNull { it.channelId == channelId }?.let { { showBranches(it.networkId) } },
+    )
+
+    /** 視聴中の局のチャンネルの一覧。サブチャンネルが番組を放送していない場合も、1項目の一覧を出す */
+    private fun showBranches(networkId: Int) = showStations("枝番選局") { it.networkId == networkId }
+
+    /** 番組を放送していないサブチャンネルも選べる */
+    private fun showNumberInput() = showInput("3桁入力選局", "", InputType.TYPE_CLASS_NUMBER) { number ->
+        val column = columns.firstOrNull { it.number == number.trim().padStart(3, '0') }
+        if (column == null) Toast.makeText(this, "放送局がありません", Toast.LENGTH_LONG).show() else select(column.channelId)
+    }
+
+    /** 視聴中に切れた場合は、録画がチューナーを使ったかを確かめて選局し直す。選局の失敗は[reason]を表示する */
+    private fun onDisconnected(reason: String) {
+        if (!playing) return fail(reason)
+        Log.i(TAG, "disconnected channel=$channelId")
+        playing = false
+        showTimeBar()
+        val id = channelId
+        worker.execute {
+            val list = try {
+                Api.reserves()
+            } catch (e: Exception) {
+                Log.e(TAG, "reserves failed", e)
+                null
+            }
+            worker.post {
+                if (id != channelId || !isStarted) return@post
+                if (list == null) return@post fail(reason)
+                reserves = list
+                val now = System.currentTimeMillis()
+                val recording = recordingReserves(now)
+                val started = recording.firstOrNull()?.takeIf { now < it.startAt + RECORDING_START_MS }
+                if (started == null || recording.any { it.channelId == id }) return@post select(id)
+                Toast.makeText(this, "録画が始まるため、録画する放送局に切り替えました", Toast.LENGTH_LONG).show()
+                select(started.channelId)
+            }
+        }
+    }
+
+    private fun fail(reason: String) {
+        Log.w(TAG, "failed channel=$channelId $reason")
+        failure = reason
+        showTimeBar()
+        if (reason == NO_TUNER) showPrograms()
+    }
+
+    /** 録画中の予約。開始時刻の新しい順 */
+    private fun recordingReserves(now: Long) = reserves.filter { it.isRecordingAt(now) }.sortedByDescending { it.startAt }
+
+    // ----番組情報----
+
+    private val refresh = object : Runnable {
+        override fun run() {
+            loadSchedule()
+            handler.postDelayed(this, REFRESH_INTERVAL_MS)
+        }
+    }
+
+    private fun loadSchedule() = scheduleWorker.execute {
+        try {
+            val now = System.currentTimeMillis()
+            val newColumns = Api.schedules(now, now + SCHEDULE_SPAN_MS, all = true)
+            val newReserves = Api.reserves()
+            scheduleWorker.post {
+                columns = newColumns
+                reserves = newReserves
+                if (channelId == 0L && isStarted) columns.firstOrNull { it.isMain }?.let { select(it.channelId) }
+            }
+            if (logos.isEmpty()) {
+                val newLogos = Api.logos(newColumns)
+                scheduleWorker.post { logos = newLogos }
+            }
+        } catch (e: Exception) {
+            Log.e(TAG, "schedule failed", e)
+            scheduleWorker.post { if (channelId == 0L) fail("番組情報を取得できません") }
+        }
+    }
+
+    /** 放送中の番組の一覧。録画中の放送局は、チューナーの空きが無くても選局できる */
+    private fun showPrograms() = showStations("放送中の番組") { true }
+
+    private fun showStations(title: String, filter: (Column) -> Boolean) {
+        val now = System.currentTimeMillis()
+        val stations = columns.filter { it.isSelectable(now) && filter(it) }
+        if (stations.isEmpty()) return
+        val recording = recordingReserves(now).map { it.channelId }
+        val paint = label(17f).paint
+        showMenu(title, stations.map { column ->
+            val text = SpannableStringBuilder("${column.number} ${column.name}\t")
+            if (column.channelId in recording) text.append("録画中 ", ForegroundColorSpan(MARK_RED), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            text.append(column.programAt(now)?.let { programName(it.name) } ?: "")
+            text.setSpan(TabStopSpan.Standard(dp(LIST_NAME_DP)), 0, text.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            // タブのある行はTextViewが末尾を省略しない
+            val tab = text.indexOf("\t") + 1
+            text.replace(tab, text.length, TextUtils.ellipsize(text.subSequence(tab, text.length), paint, dp(LIST_PROGRAM_DP).toFloat(), TextUtils.TruncateAt.END))
+            // 視聴中の放送局は選局し直さない。選局に失敗して映っていない場合は、同じ放送局でも選局し直す
+            text to { if (column.channelId != channelId || failure != null) select(column.channelId) }
+        }, focus = stations.indexOfFirst { it.channelId == channelId }.coerceAtLeast(0), widthDp = LIST_NAME_DP + LIST_PROGRAM_DP + 60, loop = true)
+    }
+
+    // ----番組情報の表示とキー----
+
+    /** 左に放送局のロゴとリモコンの数字ボタン、その下に3桁番号。右に番組名、その下に放送時間 */
+    override fun buildTimeBarContent(): View {
+        logoView = ImageView(this)
+        keyText = label(18f, Color.WHITE).apply {
+            gravity = Gravity.CENTER
+            background = rounded(BAND_COLOR, 2)
+        }
+        // 番組名の文字によって高さが変わると、選局のたびに表示がずれる
+        titleText = titleLabel().apply { isFallbackLineSpacing = false }
+        channelText = label(16f, BAND_COLOR)
+        periodText = label(16f, BAND_COLOR)
+        stateText = stateLabel(16f)
+        val station = LinearLayout(this).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            addView(logoView, LinearLayout.LayoutParams(dp(48), dp(27)))
+            addView(keyText, LinearLayout.LayoutParams(dp(30), dp(27)).apply { leftMargin = dp(6) })
+        }
+        val top = LinearLayout(this).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            addView(station, LinearLayout.LayoutParams(dp(STATION_DP), WRAP_CONTENT))
+            addView(titleText, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+        }
+        val bottom = LinearLayout(this).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            addView(channelText, LinearLayout.LayoutParams(dp(STATION_DP), WRAP_CONTENT))
+            addView(periodText, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+            addView(stateText)
+        }
+        return LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            addView(top)
+            addView(bottom, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = dp(4) })
+        }
+    }
+
+    /** 映るまでは消さない */
+    override fun isTimeBarPinned() = !playing
+
+    override fun updateTimeBar() {
+        val now = System.currentTimeMillis()
+        val column = columns.firstOrNull { it.channelId == channelId }
+        val program = column?.programAt(now)
+        logoView.setImageBitmap(logos[channelId])
+        // 3桁番号の上2桁がリモコンの数字ボタンの番号
+        keyText.text = column?.number?.dropLast(1)?.trimStart('0')
+        keyText.visibility = if (column == null) View.INVISIBLE else View.VISIBLE
+        channelText.text = column?.let { "地上D ${it.number}" }
+        titleText.text = program?.let { programName(it.name) }
+        periodText.text = program?.let { "${formatTime(it.startAt)}～${formatTime(it.endAt)}" }
+        stateText.text = failure ?: "選局中"
+        stateText.visibility = if (playing) View.INVISIBLE else View.VISIBLE
+    }
+
+    private val repeatThrottle = KeyRepeatThrottle()
+
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (event.action != KeyEvent.ACTION_DOWN) return super.dispatchKeyEvent(event)
+        if (!repeatThrottle.accept(event)) return true
+        when (event.keyCode) {
+            KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_CHANNEL_UP -> selectNext(1)
+            KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_CHANNEL_DOWN -> selectNext(-1)
+            KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT -> if (event.repeatCount == 0) toggleTimeBar()
+            KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> showPrograms()
+            KeyEvent.KEYCODE_MENU -> showSubmenu()
+            else -> return super.dispatchKeyEvent(event)
+        }
+        return true
+    }
+
+    override fun onStart() {
+        super.onStart()
+        refresh.run()
+        if (channelId != 0L) select(channelId) else showTimeBar()
+    }
+
+    override fun onStop() {
+        handler.removeCallbacks(refresh)
+        handler.removeCallbacks(connect)
+        player.stop()
+        super.onStop()
+    }
+
+    companion object {
+        private const val TAG = "Live"
+        private const val EXTRA_CHANNEL_ID = "channel_id"
+        private const val NO_TUNER = "チューナーが空いていません"
+
+        // 放送中の番組の一覧の、放送局と番組名の欄の幅
+        private const val LIST_NAME_DP = 210
+        private const val LIST_PROGRAM_DP = 530
+
+        /** 番組情報の、放送局の欄の幅 */
+        private const val STATION_DP = 100
+
+        /** キーのリピートの間隔（KeyRepeatThrottle）より長くする */
+        private const val SELECT_DELAY_MS = 300L
+
+        /** 視聴が切れた原因を録画とみなす、録画の開始時刻からの時間 */
+        private const val RECORDING_START_MS = 60_000L
+
+        /** 番組の延長や変更を反映する間隔 */
+        private const val REFRESH_INTERVAL_MS = 5 * 60_000L
+
+        /** 放送を休止している放送局も並べられるように、次の番組が入る長さにする */
+        private const val SCHEDULE_SPAN_MS = 12 * 60 * 60_000L
+
+        /** [channelId]がnullの場合は前回の放送局 */
+        fun start(activity: Activity, channelId: Long? = null) = start(activity, Intent(activity, LiveActivity::class.java).apply {
+            channelId?.let { putExtra(EXTRA_CHANNEL_ID, it) }
+        })
+    }
+}

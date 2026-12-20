@@ -35,6 +35,9 @@
             android:name=".ReserveListActivity"
             android:configChanges="keyboard|keyboardHidden|navigation|orientation|screenSize|screenLayout" />
         <activity
+            android:name=".LiveActivity"
+            android:configChanges="keyboard|keyboardHidden|navigation|orientation|screenSize|screenLayout" />
+        <activity
             android:name=".PlaybackActivity"
             android:configChanges="keyboard|keyboardHidden|navigation|orientation|screenSize|screenLayout" />
     </application>

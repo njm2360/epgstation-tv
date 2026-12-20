@@ -53,7 +53,7 @@ class EpgActivity : AppCompatActivity() {
     private lateinit var allMode: EpgGridView.Mode
     private var allSlot = 0
 
-    /** 開いている番組内容のボタンを予約状態に合わせる */
+    /** 開いている番組内容のボタンを予約状態と現在時刻に合わせる */
     private var refreshDetail: (() -> Unit)? = null
 
     private lateinit var grid: EpgGridView
@@ -89,6 +89,7 @@ class EpgActivity : AppCompatActivity() {
     private val tick = object : Runnable {
         override fun run() {
             if (columns.isNotEmpty()) dropEnded()
+            refreshDetail?.invoke()
             grid.postDelayed(this, MINUTE - System.currentTimeMillis() % MINUTE)
         }
     }
@@ -98,7 +99,7 @@ class EpgActivity : AppCompatActivity() {
         val now = System.currentTimeMillis()
         val column = grid.cursorColumn
         val cursorId = cursorProgram()?.id
-        columns = columns.map { c -> Column(c.channelId, c.name, c.number, c.programs.drop(EpgGridView.firstEndingAfter(c.programs, now))) }
+        columns = columns.map { c -> c.copy(programs = c.programs.drop(EpgGridView.firstEndingAfter(c.programs, now))) }
         rangeStart = floorHour(now)
         // 列を替えると、放送が始まった番組の分を消すため番組表を描き直す
         grid.columns = columns
@@ -150,14 +151,7 @@ class EpgActivity : AppCompatActivity() {
 
     /** workerで呼ぶ */
     private fun loadLogos(columns: List<Column>) {
-        val logos = columns.mapNotNull { column ->
-            try {
-                Api.logo(column.channelId)?.let { column.channelId to it }
-            } catch (e: Exception) {
-                Log.w(TAG, "logo ${column.channelId}: ${e.message}")
-                null
-            }
-        }.toMap()
+        val logos = Api.logos(columns)
         worker.post {
             grid.logos = logos
             showTitle()
@@ -437,9 +431,26 @@ class EpgActivity : AppCompatActivity() {
         }
         val attributes = listOfNotNull(GENRES[p.genre1], p.videoResolution.ifEmpty { null }, AUDIO_TYPES[p.audioComponentType])
         val scroll = ScrollView(this).apply { addView(body) }
-        val button = label(20f).apply {
-            background = rounded(CURSOR_COLOR, 4, ROW_LINE_COLOR)
+        fun button(action: () -> Unit) = label(20f).apply {
+            gravity = Gravity.CENTER
+            background = cursorBackground(ROW_COLOR)
             setPadding(dp(40), dp(8), dp(40), dp(8))
+            setOnClickListener { action() }
+        }
+        val dialog = Dialog(this, android.R.style.Theme_NoTitleBar_Fullscreen)
+        // 放送の終わった番組でも、放送局の今の番組を映す
+        val watchButton = button {
+            dialog.dismiss()
+            LiveActivity.start(this, column.channelId)
+        }.apply { text = "今すぐ見る" }
+        val reserveButton = button {
+            val r = grid.reserves[p.id]
+            if (r == null) confirmReserve(p, dialog) else editReserve(r)
+        }.apply { setSelectable(true) }
+        val buttons = LinearLayout(this).apply {
+            listOf(watchButton, reserveButton).forEach {
+                addView(it, LinearLayout.LayoutParams(dp(220), WRAP_CONTENT).apply { setMargins(dp(12), 0, dp(12), 0) })
+            }
         }
         val panel = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -453,15 +464,21 @@ class EpgActivity : AppCompatActivity() {
             }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = dp(10) })
             addView(View(this@EpgActivity).apply { setBackgroundColor(ROW_LINE_COLOR) }, LinearLayout.LayoutParams(MATCH_PARENT, dp(1)).apply { topMargin = dp(12) })
             addView(scroll, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f).apply { topMargin = dp(12) })
-            addView(button, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply {
+            addView(buttons, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply {
                 gravity = Gravity.CENTER_HORIZONTAL
                 topMargin = dp(12)
             })
         }
-        val dialog = Dialog(this, android.R.style.Theme_NoTitleBar_Fullscreen)
+        val keys = listOfNotNull(
+            Key.OK to "決定", (Key.LEFT_RIGHT to "項目選択").takeIf { p.startAt <= System.currentTimeMillis() },
+            Key.UP_DOWN to "スクロール", Key.BACK to "戻る",
+        )
         dialog.window?.setWindowAnimations(R.style.ScreenWindowAnimation)
-        dialog.setContentView(screen(header(screenTitle("番組内容")), panel, keyGuide(Key.OK to "決定", Key.UP_DOWN to "スクロール", Key.BACK to "戻る")))
-        refreshDetail = { button.text = if (grid.reserves[p.id] == null) "番組予約" else "予約修正" }
+        dialog.setContentView(screen(header(screenTitle("番組内容")), panel, keyGuide(*keys.toTypedArray())))
+        refreshDetail = {
+            reserveButton.text = if (grid.reserves[p.id] == null) "番組予約" else "予約修正"
+            watchButton.setSelectable(p.startAt <= System.currentTimeMillis())
+        }
         refreshDetail?.invoke()
         dialog.setOnDismissListener { refreshDetail = null }
         val repeatThrottle = KeyRepeatThrottle()
@@ -471,15 +488,12 @@ class EpgActivity : AppCompatActivity() {
             when (keyCode) {
                 KeyEvent.KEYCODE_DPAD_UP -> scroll.smoothScrollBy(0, -dp(120))
                 KeyEvent.KEYCODE_DPAD_DOWN -> scroll.smoothScrollBy(0, dp(120))
-                KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> {
-                    val r = grid.reserves[p.id]
-                    if (r == null) confirmReserve(p, dialog) else editReserve(r)
-                }
                 else -> return@setOnKeyListener false
             }
             true
         }
         dialog.show()
+        (if (watchButton.isFocusable) watchButton else reserveButton).requestFocus()
     }
 
     private fun confirmReserve(p: Program, detail: Dialog) {

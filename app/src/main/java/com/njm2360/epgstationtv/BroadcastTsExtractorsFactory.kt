@@ -27,7 +27,7 @@ import com.njm2360.epgstationtv.arib.AribCaptionDecoder
 import com.njm2360.epgstationtv.arib.AribCaptionRenderer
 
 /**
- * ISDB-Tの録画TS用。TsExtractorの既定から次の点を変える
+ * ISDB-TのTS用。TsExtractorの既定から次の点を変える
  *
  * 1. PCR探索幅: PCRの間隔は約138KBで、既定の探索幅より広い
  *    既定のままだと範囲にPCRが入らないことがあり、二分探索が打ち切られて目標より前から再生される
@@ -41,6 +41,7 @@ import com.njm2360.epgstationtv.arib.AribCaptionRenderer
  * 4. 字幕（ARIB STD-B24）: TsExtractorは字幕のESを読まないので、AribCaptionReaderで読む
  * 5. PMT: 録画の先頭は開始前の余白で、前の番組のPMTが入る。副音声や字幕のESが無いことがある
  *    TsExtractorは最初に読んだPMTのESだけを扱い、以後の変更を無視するので、録画の中央のPMTを読ませる
+ *    放送中のTSは長さが無いので、最初のPMTを読ませる。以後の変更はLiveDataSourceが扱う
  * 6. 主音声: コンポーネントタグ0x10（ARIB TR-B14）の音声ESを主音声、ほかを副音声として印を付ける。既定のトラック選択は主音声を優先する
  * 7. 録画中: [recording]がtrueの場合は、再生中に伸びた部分へもシークできるようにする（GrowingExtractor参照）
  */
@@ -143,24 +144,9 @@ class BroadcastTsExtractorsFactory(private val recording: Boolean) : ExtractorsF
             else -> default.createPayloadReader(streamType, esInfo)
         }
 
-        /** 字幕のES。タグの割り当てはARIB TR-B14による。0x38以降の文字スーパーは扱わない */
-        private fun isCaption(descriptors: ByteArray) = componentTag(descriptors) in 0x30..0x37
-
         /** タグが無い場合は主音声とみなす */
         private fun audioRole(descriptors: ByteArray) =
             if ((componentTag(descriptors) ?: 0x10) == 0x10) C.ROLE_FLAG_MAIN else C.ROLE_FLAG_ALTERNATE
-
-        /** ストリーム識別記述子（ARIB STD-B10）のコンポーネントタグ */
-        private fun componentTag(descriptors: ByteArray): Int? {
-            var i = 0
-            while (i + 2 < descriptors.size) {
-                val tag = descriptors[i].toInt() and 0xFF
-                val length = descriptors[i + 1].toInt() and 0xFF
-                if (tag == 0x52 && length >= 1) return descriptors[i + 2].toInt() and 0xFF
-                i += 2 + length
-            }
-            return null
-        }
     }
 
     /**
@@ -335,6 +321,28 @@ class BroadcastTsExtractorsFactory(private val recording: Boolean) : ExtractorsF
     }
 
     companion object {
+        /** 再生に使う映像・音声・字幕のESか。[streamType]と[descriptors]はPMTの値 */
+        fun isPlayed(streamType: Int, descriptors: ByteArray) = when (streamType) {
+            TsExtractor.TS_STREAM_TYPE_H262, TsExtractor.TS_STREAM_TYPE_H264, TsExtractor.TS_STREAM_TYPE_AAC_ADTS -> true
+            0x06 -> isCaption(descriptors)
+            else -> false
+        }
+
+        /** 字幕のES。タグの割り当てはARIB TR-B14による。0x38以降の文字スーパーは扱わない */
+        private fun isCaption(descriptors: ByteArray) = componentTag(descriptors) in 0x30..0x37
+
+        /** ストリーム識別記述子（ARIB STD-B10）のコンポーネントタグ */
+        private fun componentTag(descriptors: ByteArray): Int? {
+            var i = 0
+            while (i + 2 < descriptors.size) {
+                val tag = descriptors[i].toInt() and 0xFF
+                val length = descriptors[i + 1].toInt() and 0xFF
+                if (tag == 0x52 && length >= 1) return descriptors[i + 2].toInt() and 0xFF
+                i += 2 + length
+            }
+            return null
+        }
+
         /** PCR間隔（約138KB）の2倍超 */
         const val TIMESTAMP_SEARCH_BYTES = 1500 * TsExtractor.TS_PACKET_SIZE
 

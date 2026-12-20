@@ -512,18 +512,18 @@ class EpgGridView(context: Context) : FrameLayout(context) {
 
     private fun textPaint(color: Int = TEXT_COLOR) = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { this.color = color }
 
-    /** 表示チャンネル数と縦の時間数の組はDIGAの番組表と同じ。[textScale]は7チャンネルに対する文字の大きさの倍率。1局表示では[channels]は表示日数 */
+    /** 表示チャンネル数と縦の時間数の組。[textScale]は7チャンネルに対する文字の大きさの倍率。1局表示では[channels]は表示日数 */
     class Mode(val channels: Int, val hours: Int, val textScale: Float)
 
     companion object {
-        // 3・5チャンネルの文字の大きさは、1枠の1行の文字数と1時間の行数がDIGAの番組表（Gガイド）以上になる値。7チャンネル以上は、Gガイドの密度より離れた位置からの読みやすさを優先した値
+        // 3・5チャンネルの文字の大きさは、1枠の1行の文字数と1時間の行数を優先した値。7チャンネル以上は、文字数より離れた位置からの読みやすさを優先した値
         val MODES = listOf(
             Mode(3, 3, 1.64f), Mode(5, 4, 1.3f), Mode(7, 5, 1.15f), Mode(9, 7, 1.05f),
             Mode(11, 8, 1f), Mode(15, 10, 0.9f), Mode(19, 12, 0.79f),
         )
         private const val DEFAULT_MODE = 2
 
-        /** 1局表示の表示日数。日数と縦の時間数の組はGガイドの1局番組表と同じ。時間数と文字の大きさは3・5・7・9チャンネルと同じ */
+        /** 1局表示の表示日数。時間数と文字の大きさは3・5・7・9チャンネルと同じ */
         val DAY_MODES = listOf(3, 5, 7, 8).zip(MODES) { days, m -> Mode(days, m.hours, m.textScale) }
         const val HOUR = 3_600_000L
         const val DAY = 24 * HOUR

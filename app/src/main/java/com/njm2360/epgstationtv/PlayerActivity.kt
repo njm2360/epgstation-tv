@@ -1,0 +1,213 @@
+package com.njm2360.epgstationtv
+
+import android.app.Activity
+import android.content.Intent
+import android.graphics.Color
+import android.graphics.drawable.GradientDrawable
+import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.text.TextUtils
+import android.util.Log
+import android.view.Gravity
+import android.view.View
+import android.view.ViewGroup.LayoutParams.MATCH_PARENT
+import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
+import android.view.WindowManager
+import android.widget.FrameLayout
+import androidx.annotation.OptIn
+import androidx.appcompat.app.AppCompatActivity
+import androidx.lifecycle.Lifecycle
+import androidx.media3.common.C
+import androidx.media3.common.TrackSelectionOverride
+import androidx.media3.common.Tracks
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.source.MediaSource
+import androidx.media3.ui.PlayerView
+
+/** 録画の再生画面とテレビの視聴画面に共通の、映像・再生バー・音声と字幕の切り替え */
+@OptIn(UnstableApi::class)
+abstract class PlayerActivity : AppCompatActivity() {
+
+    /** ログのタグ */
+    protected abstract val tag: String
+
+    protected lateinit var player: ExoPlayer
+        private set
+    protected lateinit var playerView: PlayerView
+        private set
+    protected lateinit var store: ViewingStore
+        private set
+    protected val handler = Handler(Looper.getMainLooper())
+    protected val isStarted get() = lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
+    private var captionsOn = true
+
+    /** 録画の再生画面では再生バー、テレビの視聴画面では番組情報 */
+    protected lateinit var timeBar: View
+        private set
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        store = ViewingStore(this)
+        playerView = PlayerView(this).apply { useController = false }
+        val root = FrameLayout(this)
+        root.addView(playerView, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
+        timeBar = buildTimeBar()
+        root.addView(timeBar, FrameLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT, timeBarGravity))
+        setContentView(root)
+
+        // 放送のMPEG-2はインターレースで、ハードウェアデコーダがインターレース解除する
+        player = ExoPlayer.Builder(this).setMediaSourceFactory(mediaSourceFactory()).build()
+        playerView.player = player
+        setCaptionsOn(store.captionsOn())
+    }
+
+    /** onCreateの中で1回呼ぶ */
+    protected abstract fun mediaSourceFactory(): MediaSource.Factory
+
+    private fun buildTimeBar() = FrameLayout(this).apply {
+        background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(0xF2F4F5F6.toInt(), 0xF2C9CDD1.toInt()))
+        setPadding(dp(32), dp(16), dp(32), dp(20))
+        addView(buildTimeBarContent())
+        visibility = View.GONE
+    }
+
+    /** onCreateの中で1回呼ぶ */
+    protected abstract fun buildTimeBarContent(): View
+
+    protected fun titleLabel() = label(22f).apply {
+        maxLines = 1
+        ellipsize = TextUtils.TruncateAt.END
+    }
+
+    /** 再生や選局の状態の青い欄 */
+    protected fun stateLabel(sizeSp: Float) = label(sizeSp, Color.WHITE).apply {
+        background = rounded(MARK_BLUE, 3)
+        setPadding(dp(12), dp(3), dp(12), dp(3))
+    }
+
+    // ----再生バー----
+
+    /** Gravity.TOPかGravity.BOTTOM */
+    protected abstract val timeBarGravity: Int
+
+    /** 画面の端から出す */
+    private val timeBarSlide get() = dp(if (timeBarGravity == Gravity.TOP) -TIME_BAR_SLIDE_DP else TIME_BAR_SLIDE_DP).toFloat()
+
+    /** trueの間は再生バーを自動で消さない */
+    protected abstract fun isTimeBarPinned(): Boolean
+
+    protected abstract fun updateTimeBar()
+
+    protected fun showTimeBar() {
+        timeBar.setOpen(true, slideFrom = timeBarSlide)
+        updateTimeBar()
+        handler.removeCallbacks(hideTimeBar)
+        if (!isTimeBarPinned()) handler.postDelayed(hideTimeBar, TIME_BAR_MS)
+    }
+
+    protected fun toggleTimeBar() = if (timeBar.isOpen) hideTimeBar.run() else showTimeBar()
+
+    private val hideTimeBar: Runnable = Runnable {
+        handler.removeCallbacks(hideTimeBar)
+        timeBar.setOpen(false, slideFrom = timeBarSlide, closeMs = TIME_BAR_CLOSE_MS)
+    }
+
+    /** 画面の表示中、再生バーの更新と同じ間隔で呼ぶ */
+    protected open fun onTick() {}
+
+    private val ticker = object : Runnable {
+        override fun run() {
+            onTick()
+            if (timeBar.visibility == View.VISIBLE) updateTimeBar()
+            handler.postDelayed(this, TIME_TEXT_INTERVAL_MS)
+        }
+    }
+
+    // ----音声と字幕----
+
+    protected fun showSubmenu() = showMenu("サブメニュー", submenuItems())
+
+    protected open fun submenuItems(): List<Pair<String, (() -> Unit)?>> {
+        val audio = audioTracks()
+        return listOf(
+            "音声" to if (audio.size > 1) ({ showAudioChoices(audio) }) else null,
+            "字幕" to { showCaptionChoices() },
+        )
+    }
+
+    /** 主音声を先頭にする */
+    private fun audioTracks() = player.currentTracks.groups
+        .filter { it.type == C.TRACK_TYPE_AUDIO }
+        .sortedByDescending { it.getTrackFormat(0).roleFlags and C.ROLE_FLAG_MAIN != 0 }
+
+    /** 早送り・早戻し中は音声トラックが止まっていて選択状態を持たないので、現在の音声は指定から求める。指定が無い場合は主音声 */
+    private fun showAudioChoices(tracks: List<Tracks.Group>) {
+        val current = tracks.indexOfFirst { it.mediaTrackGroup in player.trackSelectionParameters.overrides }
+        showMenu("音声", tracks.mapIndexed { i, track ->
+            val name = if (i == 0) "主音声" else if (tracks.size == 2) "副音声" else "副音声$i"
+            name to {
+                Log.i(tag, "audio $name")
+                player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
+                    .setOverrideForType(TrackSelectionOverride(track.mediaTrackGroup, 0)).build()
+            }
+        }, focus = current.coerceAtLeast(0))
+    }
+
+    private fun showCaptionChoices() {
+        val choices = listOf(true to "入", false to "切")
+        showMenu("字幕", choices.map { (on, text) ->
+            text to {
+                setCaptionsOn(on)
+                store.saveCaptionsOn(on)
+            }
+        }, focus = choices.indexOfFirst { it.first == captionsOn })
+    }
+
+    /** 字幕のトラックは選んだまま、表示だけを切り替える */
+    private fun setCaptionsOn(on: Boolean) {
+        Log.i(tag, "captions $on")
+        captionsOn = on
+        playerView.subtitleView?.visibility = if (on) View.VISIBLE else View.INVISIBLE
+    }
+
+    // ----画面の出入り----
+
+    override fun onStart() {
+        super.onStart()
+        handler.post(ticker)
+    }
+
+    override fun onStop() {
+        handler.removeCallbacks(ticker)
+        super.onStop()
+    }
+
+    override fun finish() {
+        super.finish()
+        overridePendingTransition(R.anim.black_in, R.anim.black_out)
+    }
+
+    override fun onDestroy() {
+        handler.removeCallbacksAndMessages(null)
+        player.release()
+        super.onDestroy()
+    }
+
+    companion object {
+        private const val TIME_BAR_MS = 5_000L
+        private const val TIME_BAR_CLOSE_MS = 250L
+        private const val TIME_BAR_SLIDE_DP = 40
+
+        /** 短くすると早送り中に数字が読めない */
+        private const val TIME_TEXT_INTERVAL_MS = 500L
+
+        /** 前の画面を黒まで消してから出す。戻る時も同じ（finish） */
+        fun start(activity: Activity, intent: Intent) {
+            activity.startActivity(intent)
+            activity.overridePendingTransition(R.anim.black_in, R.anim.black_out)
+        }
+    }
+}

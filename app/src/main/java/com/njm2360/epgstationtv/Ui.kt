@@ -36,6 +36,7 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextClock
 import android.widget.TextView
+import androidx.core.view.children
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
@@ -375,6 +376,12 @@ fun Context.frameBackground(radiusDp: Int, strokeDp: Int) =
         setStroke(dp(strokeDp), 0xFF5F6368.toInt())
     }
 
+/** 決定で選ぶ項目。[enabled]がfalseの場合は灰色にしてカーソルを置かない */
+fun TextView.setSelectable(enabled: Boolean) {
+    isFocusable = enabled
+    setTextColor(if (enabled) TEXT_COLOR else 0xFF9AA0A6.toInt())
+}
+
 /** [keys]は表示中のキーガイドに出す。[heightDp]を指定した場合は[body]を[heightDp]まで広げる */
 private fun Context.popup(title: CharSequence?, body: View, widthDp: Int, keys: KeyEntries, heightDp: Int? = null): Dialog {
     val panel = LinearLayout(this).apply {
@@ -416,13 +423,27 @@ private fun Context.popup(title: CharSequence?, body: View, widthDp: Int, keys: 
 private fun popupKeys(select: Key?): KeyEntries =
     listOfNotNull(select?.let { it to "項目選択" }, Key.OK to "決定", Key.BACK to "戻る")
 
-/** サブメニューと確認。[content]は項目の上に出す。[horizontal]は確認用の横並び。動作がnullの項目は灰色にしてカーソルを置かない */
+/** 端の項目で上下キーを押した場合に、反対側の端の項目へフォーカスを移す */
+private fun LinearLayout.setLoop() {
+    val items = children.filter { it.isFocusable }.toList()
+    if (items.size < 2) return
+    fun link(from: View, key: Int, to: View) = from.setOnKeyListener { _, keyCode, event ->
+        if (keyCode != key) return@setOnKeyListener false
+        if (event.action == KeyEvent.ACTION_DOWN) to.requestFocus()
+        true
+    }
+    link(items.first(), KeyEvent.KEYCODE_DPAD_UP, items.last())
+    link(items.last(), KeyEvent.KEYCODE_DPAD_DOWN, items.first())
+}
+
+/** サブメニューと確認。[content]は項目の上に出す。[horizontal]は確認用の横並び。動作がnullの項目は選べない。[loop]は縦並びの端で上下キーを押した場合に反対側の端へ移る */
 fun Context.showMenu(
     title: String?,
-    items: List<Pair<String, (() -> Unit)?>>,
+    items: List<Pair<CharSequence, (() -> Unit)?>>,
     message: CharSequence? = null,
     focus: Int = 0,
     horizontal: Boolean = message != null,
+    widthDp: Int = if (message == null) 360 else 560,
     content: View? = message?.let { text ->
         label(17f).apply {
             this.text = text
@@ -430,6 +451,7 @@ fun Context.showMenu(
             linePitch(22)
         }
     },
+    loop: Boolean = false,
 ) {
     val list = LinearLayout(this).apply {
         orientation = if (horizontal) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL
@@ -442,12 +464,13 @@ fun Context.showMenu(
         addView(list)
     }
     val select = if (items.count { it.second != null } < 2) null else if (horizontal) Key.LEFT_RIGHT else Key.UP_DOWN
-    val dialog = popup(title, body, if (content == null) 360 else 560, popupKeys(select))
+    // 項目が画面の高さに収まらない場合は、カーソルに合わせてスクロールする
+    val dialog = popup(title, ScrollView(this).apply { addView(body) }, widthDp, popupKeys(select))
     val views = items.map { (text, action) ->
         label(17f).apply {
             this.text = text
-            isFocusable = action != null
-            if (action == null) setTextColor(0xFF9AA0A6.toInt())
+            maxLines = 1
+            setSelectable(action != null)
             background = cursorBackground(if (horizontal) 0xFFFFFFFF.toInt() else Color.TRANSPARENT)
             setPadding(dp(16), dp(8), dp(16), dp(8))
             if (horizontal) {
@@ -464,6 +487,7 @@ fun Context.showMenu(
         list.addView(it, if (horizontal) LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { setMargins(dp(12), 0, dp(12), 0) }
         else LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
     }
+    if (loop) list.setLoop()
     dialog.show()
     (views.drop(focus) + views).firstOrNull { it.isFocusable }?.requestFocus()
 }
@@ -539,15 +563,20 @@ fun Context.showSettings(title: String, button: String?, rows: List<SettingRow>,
 }
 
 /** 決定でFire TVの画面キーボードを開き、完了で[onDone]に入力を渡す */
-fun Context.showInput(title: String, initial: String, onDone: (String) -> Unit) {
+fun Context.showInput(
+    title: String,
+    initial: String,
+    // Fire TVの画面キーボードはURIの指定でも開くたびにかな入力で始まる。英字にはメニューキーで切り替える
+    inputType: Int = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI,
+    onDone: (String) -> Unit,
+) {
     val edit = EditText(this).apply {
         setText(initial)
         setSelection(initial.length)
         textSize = 17f
         setTextColor(TEXT_COLOR)
         isSingleLine = true
-        // Fire TVの画面キーボードはURIの指定でも開くたびにかな入力で始まる。英字にはメニューキーで切り替える
-        inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
+        this.inputType = inputType
         imeOptions = EditorInfo.IME_ACTION_DONE
         background = cursorBackground(0xFFFFFFFF.toInt())
         setPadding(dp(16), dp(8), dp(16), dp(8))
