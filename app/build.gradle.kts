@@ -1,6 +1,5 @@
 plugins {
     id("com.android.application")
-    id("org.jetbrains.kotlin.android")
 }
 
 // リリースのワークフローがタグから -PappVersion=1.2.3 を渡す。versionCode はバージョンの大小と同じ順になるよう、マイナーとパッチを2桁ずつにする
@@ -16,7 +15,7 @@ val keystore = System.getenv("SIGNING_KEYSTORE")
 
 android {
     namespace = "com.njm2360.epgstationtv"
-    compileSdk = 35
+    compileSdk = 37
 
     defaultConfig {
         applicationId = "com.njm2360.epgstationtv"
@@ -47,16 +46,13 @@ android {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
-    kotlinOptions {
-        jvmTarget = "17"
-    }
 }
 
 dependencies {
-    val media3 = "1.5.1"
+    val media3 = "1.11.1"
     implementation("androidx.media3:media3-exoplayer:$media3")
     implementation("androidx.media3:media3-ui:$media3")
     implementation("androidx.media3:media3-datasource-okhttp:$media3")
-    implementation("androidx.appcompat:appcompat:1.7.0")
-    implementation("com.squareup.okhttp3:okhttp:4.12.0")
+    implementation("androidx.appcompat:appcompat:1.8.0")
+    implementation("com.squareup.okhttp3:okhttp:5.5.1")
 }

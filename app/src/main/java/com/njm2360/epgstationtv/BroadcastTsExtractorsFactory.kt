@@ -2,6 +2,7 @@ package com.njm2360.epgstationtv
 
 import androidx.annotation.OptIn
 import androidx.media3.common.C
+import androidx.media3.common.MimeTypes
 import androidx.media3.common.util.ParsableByteArray
 import androidx.media3.common.util.TimestampAdjuster
 import androidx.media3.common.util.UnstableApi
@@ -50,7 +51,7 @@ class BroadcastTsExtractorsFactory : ExtractorsFactory {
 
         override fun createPayloadReader(streamType: Int, esInfo: TsPayloadReader.EsInfo): TsPayloadReader? =
             if (streamType == TsExtractor.TS_STREAM_TYPE_AAC_ADTS) {
-                PesReader(PtsCarryingReader(AdtsReader(false, esInfo.language, esInfo.getRoleFlags())))
+                PesReader(PtsCarryingReader(AdtsReader(false, esInfo.language, esInfo.getRoleFlags(), MimeTypes.VIDEO_MP2T)))
             } else {
                 default.createPayloadReader(streamType, esInfo)
             }

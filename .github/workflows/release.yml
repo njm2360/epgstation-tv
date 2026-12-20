@@ -17,7 +17,7 @@ jobs:
         with:
           persist-credentials: false
 
-      # The runner's default JDK is newer than Gradle 8.11 supports.
+      # The JDK that README.md names for the build.
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin

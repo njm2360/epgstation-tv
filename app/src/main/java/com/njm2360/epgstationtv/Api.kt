@@ -123,7 +123,7 @@ object Api {
         } else {
             val bytes = http.newCall(Request.Builder().url(url.trim()).build()).execute().use {
                 if (!it.isSuccessful) throw IOException("HTTP ${it.code}")
-                it.body!!.bytes()
+                it.body.bytes()
             }
             val ca = CertificateFactory.getInstance("X.509").generateCertificate(bytes.inputStream())
             prefs.edit().putString(KEY_CA, Base64.encodeToString(ca.encoded, Base64.NO_WRAP)).apply()
@@ -233,7 +233,7 @@ object Api {
         val request = Request.Builder().url("$base/reserves").post(body.toRequestBody("application/json".toMediaType())).build()
         http.newCall(request).execute().use {
             if (it.isSuccessful) return
-            if ("ReservationManageModelAddReserveConflict" in it.body!!.string()) throw ReserveConflictException()
+            if ("ReservationManageModelAddReserveConflict" in it.body.string()) throw ReserveConflictException()
             throw IOException("HTTP ${it.code}")
         }
     }
@@ -258,7 +258,7 @@ object Api {
         val request = Request.Builder().url("$base/rules").post(body.toRequestBody("application/json".toMediaType())).build()
         return http.newCall(request).execute().use {
             if (!it.isSuccessful) throw IOException("HTTP ${it.code}")
-            JSONObject(it.body!!.string()).getInt("ruleId")
+            JSONObject(it.body.string()).getInt("ruleId")
         }
     }
 
@@ -293,7 +293,7 @@ object Api {
         val request = Request.Builder().url("$base/thumbnails/$thumbnailId").build()
         val bytes = http.newCall(request).execute().use {
             if (!it.isSuccessful) throw IOException("HTTP ${it.code}")
-            it.body!!.bytes()
+            it.body.bytes()
         }
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
@@ -306,7 +306,7 @@ object Api {
         val request = Request.Builder().url("$base/channels/$channelId/logo").build()
         val bytes = http.newCall(request).execute().use {
             if (!it.isSuccessful) throw IOException("HTTP ${it.code}")
-            it.body!!.bytes()
+            it.body.bytes()
         }
         return BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
     }
@@ -315,7 +315,7 @@ object Api {
         val request = Request.Builder().url(base + path).build()
         return http.newCall(request).execute().use {
             if (!it.isSuccessful) throw IOException("HTTP ${it.code}")
-            it.body!!.string()
+            it.body.string()
         }
     }
 
