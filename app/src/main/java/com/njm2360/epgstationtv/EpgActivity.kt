@@ -642,7 +642,7 @@ class EpgActivity : AppCompatActivity() {
             6 to "映画", 7 to "アニメ／特撮", 8 to "ドキュメンタリー／教養", 9 to "劇場／公演", 10 to "趣味／教育", 11 to "福祉",
         )
 
-        /** ARIBの音声のcomponent_type。EPGStationは二重音声の番組も3（ステレオ）で返すことがある。二重音声は番組名の[二]で見分ける */
+        /** ARIBの音声のcomponent_type。二か国語放送は主音声と副音声を別々のステレオESで送ることがあり、その場合は3になる。二か国語放送は番組名の[二]で見分ける */
         private val AUDIO_TYPES = mapOf(1 to "モノラル", 2 to "二重音声", 3 to "ステレオ", 9 to "5.1ch")
 
         // 1行分あれば足りる。全文だとキー操作のたびのレイアウトが重い

@@ -8,8 +8,10 @@ import androidx.media3.common.util.ParsableByteArray
 import androidx.media3.common.util.TimestampAdjuster
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.extractor.Extractor
+import androidx.media3.extractor.ExtractorInput
 import androidx.media3.extractor.ExtractorOutput
 import androidx.media3.extractor.ExtractorsFactory
+import androidx.media3.extractor.PositionHolder
 import androidx.media3.extractor.TrackOutput
 import androidx.media3.extractor.text.CueEncoder
 import androidx.media3.extractor.text.SubtitleParser
@@ -24,32 +26,49 @@ import com.njm2360.epgstationtv.arib.AribCaptionDecoder
 import com.njm2360.epgstationtv.arib.AribCaptionRenderer
 
 /**
- * 地デジ録画TS用。TsExtractorの既定から4点を変える
+ * ISDB-Tの録画TS用。TsExtractorの既定から次の点を変える
  *
- * 1. PCR探索幅: PCRは別PID（0x1FF）で約66msごと、約16.7Mbpsなので間隔は約138KB
- *    既定の112,800バイト（600パケット）だと範囲にPCRが入らないことがあり、二分探索が打ち切られて目標の最大数分前から再生される
+ * 1. PCR探索幅: PCRの間隔は約138KBで、既定の探索幅より広い
+ *    既定のままだと範囲にPCRが入らないことがあり、二分探索が打ち切られて目標より前から再生される
  *    探索幅はPCR間隔の2倍以上にする
  * 2. AAC: ADTSフレームがPESをまたぎ、続きのPESにPTSが無いことがある
  *    AdtsReaderはPTSの無いPESで時刻を未設定にし、書き出し時にIllegalStateExceptionになる
  *    PTSの無いPESは直前の時刻を引き継ぐ。シーク直後で時刻が無い間は捨てる
- * 3. AACの同期: PESの多くはフレームの途中から始まり、途中から探した同期語がフレームの中身のことがある
+ * 3. AACの同期: PESの多くはフレームの途中から始まり、途中から探した同期ワードがフレームの中身のことがある
  *    AdtsReaderは最初のヘッダーで形式を固定するので、中身をヘッダーと読むと6ch・96kHzなどになって再生が止まる
- *    シーク直後は、次のフレーム位置にも同じヘッダーがある同期語から渡す
- * 4. ARIB字幕: TsExtractorは字幕のESを読まないので、AribCaptionReaderで読む
+ *    シーク直後は、次のフレーム位置にも同じヘッダーがある同期ワードから渡す
+ * 4. 字幕（ARIB STD-B24）: TsExtractorは字幕のESを読まないので、AribCaptionReaderで読む
+ * 5. PMT: 録画の先頭は開始前の余白で、前の番組のPMTが入る。副音声や字幕のESが無いことがある
+ *    TsExtractorは最初に読んだPMTのESだけを扱い、以後の変更を無視するので、録画の中央のPMTを読ませる
+ * 6. 主音声: コンポーネントタグ0x10（ARIB TR-B14）の音声ESを主音声、ほかを副音声として印を付ける。既定のトラック選択は主音声を優先する
  */
 @OptIn(UnstableApi::class)
 class BroadcastTsExtractorsFactory : ExtractorsFactory {
 
     override fun createExtractors(): Array<Extractor> = arrayOf(
-        TsExtractor(
-            TsExtractor.MODE_SINGLE_PMT,
-            TsExtractor.FLAG_EMIT_RAW_SUBTITLE_DATA,
-            SubtitleParser.Factory.UNSUPPORTED,
-            TimestampAdjuster(0),
-            PayloadReaderFactory(),
-            TIMESTAMP_SEARCH_BYTES,
+        MiddlePmtExtractor(
+            TsExtractor(
+                TsExtractor.MODE_SINGLE_PMT,
+                TsExtractor.FLAG_EMIT_RAW_SUBTITLE_DATA,
+                SubtitleParser.Factory.UNSUPPORTED,
+                TimestampAdjuster(0),
+                PayloadReaderFactory(),
+                TIMESTAMP_SEARCH_BYTES,
+            ),
         ),
     )
+
+    /** クラス説明の5。TsExtractorはPMTを読むまでESを読まず、読んだ後は自分で先頭に戻るので、最初の位置だけを変える */
+    private class MiddlePmtExtractor(private val ts: TsExtractor) : Extractor by ts {
+        private var started = false
+
+        override fun read(input: ExtractorInput, seekPosition: PositionHolder): Int {
+            if (started || input.length == C.LENGTH_UNSET.toLong()) return ts.read(input, seekPosition)
+            started = true
+            seekPosition.position = input.length / 2 / TsExtractor.TS_PACKET_SIZE * TsExtractor.TS_PACKET_SIZE
+            return Extractor.RESULT_SEEK
+        }
+    }
 
     private class PayloadReaderFactory : TsPayloadReader.Factory {
         private val default =
@@ -59,29 +78,36 @@ class BroadcastTsExtractorsFactory : ExtractorsFactory {
 
         override fun createPayloadReader(streamType: Int, esInfo: TsPayloadReader.EsInfo): TsPayloadReader? = when {
             streamType == TsExtractor.TS_STREAM_TYPE_AAC_ADTS ->
-                PesReader(PtsCarryingReader(AdtsReader(false, esInfo.language, esInfo.getRoleFlags(), MimeTypes.VIDEO_MP2T)))
+                PesReader(PtsCarryingReader(AdtsReader(false, esInfo.language, audioRole(esInfo.descriptorBytes), MimeTypes.VIDEO_MP2T)))
             // TsExtractorはstream_type 0x06で既知の記述子が無いESを-1にして渡す
             streamType == -1 && isCaption(esInfo.descriptorBytes) -> PesReader(AribCaptionReader())
             else -> default.createPayloadReader(streamType, esInfo)
         }
 
-        /** 字幕のES。ストリーム識別記述子（0x52）のコンポーネントタグが0x30〜0x37。0x38以降の文字スーパーは扱わない */
-        private fun isCaption(descriptors: ByteArray): Boolean {
+        /** 字幕のES。タグの割り当てはARIB TR-B14による。0x38以降の文字スーパーは扱わない */
+        private fun isCaption(descriptors: ByteArray) = componentTag(descriptors) in 0x30..0x37
+
+        /** タグが無い場合は主音声とみなす */
+        private fun audioRole(descriptors: ByteArray) =
+            if ((componentTag(descriptors) ?: 0x10) == 0x10) C.ROLE_FLAG_MAIN else C.ROLE_FLAG_ALTERNATE
+
+        /** ストリーム識別記述子（ARIB STD-B10）のコンポーネントタグ */
+        private fun componentTag(descriptors: ByteArray): Int? {
             var i = 0
             while (i + 2 < descriptors.size) {
                 val tag = descriptors[i].toInt() and 0xFF
                 val length = descriptors[i + 1].toInt() and 0xFF
-                if (tag == 0x52 && length >= 1 && (descriptors[i + 2].toInt() and 0xFF) in 0x30..0x37) return true
+                if (tag == 0x52 && length >= 1) return descriptors[i + 2].toInt() and 0xFF
                 i += 2 + length
             }
-            return false
+            return null
         }
     }
 
     /**
-     * 字幕のPESを1つずつ復号して描き、Cueの標本として書き出す
-     * 描いたCueは次の標本で置き換わるので、終わりの無い字幕文は次の字幕文まで表示される
-     * TsExtractorは字幕の変換器（SubtitleParser）をシークで初期化しないので、シークで初期化できるESリーダーで復号する
+     * 字幕のPESを1つずつデコードして描き、Cueのサンプルとして書き出す
+     * 描いたCueは次のサンプルで置き換わるので、終わりの無い字幕文は次の字幕文まで表示される
+     * TsExtractorは字幕のパーサー（SubtitleParser）をシークで初期化しないので、シークで初期化できるESリーダーでデコードする
      */
     private class AribCaptionReader : ElementaryStreamReader {
         private val decoder = AribCaptionDecoder()
@@ -139,7 +165,7 @@ class BroadcastTsExtractorsFactory : ExtractorsFactory {
         private var synced = false
         private var hasTime = false
 
-        // 同期語が見つかるまでのPESデータと、各PESの開始位置・時刻
+        // 同期ワードが見つかるまでのPESデータと、各PESの開始位置・時刻
         private val pending = java.io.ByteArrayOutputStream()
         private val pesStarts = ArrayList<Int>()
         private val pesTimes = ArrayList<Long>()
@@ -205,7 +231,7 @@ class BroadcastTsExtractorsFactory : ExtractorsFactory {
             clearPending()
         }
 
-        /** 次のフレーム位置にも同じ固定ヘッダーがある同期語の位置。データ不足は-1、見つからない場合はnull */
+        /** 次のフレーム位置にも同じ固定ヘッダーがある同期ワードの位置。データ不足は-1、見つからない場合はnull */
         private fun findFrame(buf: ByteArray): Int? {
             var i = 0
             while (i + ADTS_HEADER_BYTES <= buf.size) {

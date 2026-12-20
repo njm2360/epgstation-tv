@@ -28,6 +28,8 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
+import androidx.media3.common.TrackSelectionOverride
+import androidx.media3.common.Tracks
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
@@ -175,10 +177,34 @@ class PlaybackActivity : AppCompatActivity() {
             KeyEvent.KEYCODE_DPAD_LEFT -> seekBy(-10_000)
             KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN ->
                 if (timeBar.isOpen) hideTimeBar.run() else showTimeBar()
-            KeyEvent.KEYCODE_MENU -> showMenu("サブメニュー", listOf("字幕" to { showCaptionChoices() }))
+            KeyEvent.KEYCODE_MENU -> {
+                val audio = audioTracks()
+                showMenu("サブメニュー", listOf(
+                    "音声" to if (audio.size > 1) ({ showAudioChoices(audio) }) else null,
+                    "字幕" to { showCaptionChoices() },
+                ))
+            }
             else -> return super.dispatchKeyEvent(event)
         }
         return true
+    }
+
+    /** 主音声を先頭にする */
+    private fun audioTracks() = player.currentTracks.groups
+        .filter { it.type == C.TRACK_TYPE_AUDIO }
+        .sortedByDescending { it.getTrackFormat(0).roleFlags and C.ROLE_FLAG_MAIN != 0 }
+
+    /** 早送り・早戻し中は音声トラックが止まっていて選択状態を持たないので、現在の音声は指定から求める。指定が無い場合は主音声 */
+    private fun showAudioChoices(tracks: List<Tracks.Group>) {
+        val current = tracks.indexOfFirst { it.mediaTrackGroup in player.trackSelectionParameters.overrides }
+        showMenu("音声", tracks.mapIndexed { i, track ->
+            val name = if (i == 0) "主音声" else if (tracks.size == 2) "副音声" else "副音声$i"
+            name to {
+                Log.i(TAG, "audio $name")
+                player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
+                    .setOverrideForType(TrackSelectionOverride(track.mediaTrackGroup, 0)).build()
+            }
+        }, focus = current.coerceAtLeast(0))
     }
 
     private fun showCaptionChoices() {
