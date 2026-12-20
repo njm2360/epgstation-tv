@@ -122,27 +122,28 @@ object Api {
 
     val hasCa get() = prefs.contains(KEY_CA)
 
-    /** http・https以外のURLはfalseを返して保存しない */
-    fun setServerUrl(url: String): Boolean {
-        val trimmed = url.trim().trimEnd('/')
-        if (trimmed.toHttpUrlOrNull() == null) return false
-        prefs.edit().putString(KEY_SERVER, trimmed).apply()
+    /** 入力されたURLを保存する形式にする。http・https以外のURLはnull */
+    fun normalizeServerUrl(url: String) = url.trim().trimEnd('/').takeIf { it.toHttpUrlOrNull() != null }
+
+    /** [url]は[normalizeServerUrl]の戻り値 */
+    fun setServerUrl(url: String) {
+        prefs.edit().putString(KEY_SERVER, url).apply()
         apply()
-        return true
     }
 
-    /** PEMかDERを取得して保存する。空の場合は削除 */
+    /** PEMかDERを取得して保存する */
     fun importCa(url: String) {
-        if (url.isBlank()) {
-            prefs.edit().remove(KEY_CA).apply()
-        } else {
-            val bytes = http.newCall(Request.Builder().url(url.trim()).build()).execute().use {
-                if (!it.isSuccessful) throw IOException("HTTP ${it.code}")
-                it.body.bytes()
-            }
-            val ca = CertificateFactory.getInstance("X.509").generateCertificate(bytes.inputStream())
-            prefs.edit().putString(KEY_CA, Base64.encodeToString(ca.encoded, Base64.NO_WRAP)).apply()
+        val bytes = http.newCall(Request.Builder().url(url.trim()).build()).execute().use {
+            if (!it.isSuccessful) throw IOException("HTTP ${it.code}")
+            it.body.bytes()
         }
+        val ca = CertificateFactory.getInstance("X.509").generateCertificate(bytes.inputStream())
+        prefs.edit().putString(KEY_CA, Base64.encodeToString(ca.encoded, Base64.NO_WRAP)).apply()
+        apply()
+    }
+
+    fun removeCa() {
+        prefs.edit().remove(KEY_CA).apply()
         apply()
     }
 
@@ -156,7 +157,7 @@ object Api {
             .build()
     }
 
-    /** OSのCAに取り込んだCAを足す。取り込んだ証明書は中間CAでも信頼の起点になる。未取り込みの場合はnull（OkHttpの既定） */
+    /** OSのCAにインポートしたCAを足す。インポートした証明書は中間CAでも信頼の起点になる。CAが無い場合はnull（OkHttpの既定） */
     private fun trustManager(): X509TrustManager? {
         val encoded = prefs.getString(KEY_CA, null) ?: return null
         val store = KeyStore.getInstance(KeyStore.getDefaultType()).apply { load(null) }

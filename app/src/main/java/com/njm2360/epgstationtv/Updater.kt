@@ -22,7 +22,7 @@ object Updater {
     private const val ACTION_STATUS = "com.njm2360.epgstationtv.INSTALL_STATUS"
     private const val KEY_NOTIFY = "update_notify"
 
-    // GitHubには取り込んだCAが要らないので、Api.httpとは別に持つ
+    // GitHubにはインポートしたCAが要らないので、Api.httpとは別に持つ
     private val http = OkHttpClient()
 
     fun notifyOn(context: Context) = prefs(context).getBoolean(KEY_NOTIFY, true)

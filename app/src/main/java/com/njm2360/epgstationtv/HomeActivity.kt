@@ -97,7 +97,7 @@ class HomeActivity : AppCompatActivity() {
             KeyEvent.KEYCODE_DPAD_LEFT -> if (cursor > 0) cursor--
             KeyEvent.KEYCODE_DPAD_RIGHT -> if (cursor < items.size - 1) cursor++
             KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER ->
-                if (Api.serverUrl.isEmpty()) openSettings() else items[cursor].second()
+                if (Api.serverUrl.isEmpty()) openConnectionSettings() else items[cursor].second()
             KeyEvent.KEYCODE_MENU -> openSettings()
             else -> return super.dispatchKeyEvent(event)
         }
@@ -114,36 +114,73 @@ class HomeActivity : AppCompatActivity() {
     private fun openSettings() {
         var refresh = {}
         val rows = listOf(
-            SettingRow("サーバーURL", { Api.serverUrl.ifEmpty { "未設定" } }),
-            SettingRow("CA証明書", { if (Api.hasCa) "取り込み済み" else "なし" }),
             SettingRow("更新の通知", { if (Updater.notifyOn(this)) "する" else "しない" }, listOf("する", "しない")) { Updater.setNotifyOn(this, it < 0) },
             SettingRow("時計表示", { if (store.clockOn()) "する" else "しない" }, listOf("する", "しない")) { store.saveClockOn(it < 0) },
+            SettingRow("接続設定", { "" }),
         )
         refresh = showSettings("設定", null, rows) { i ->
-            if (i == 2) {
-                toggleNotify()
-                refresh()
-            } else if (i == 3) {
-                store.saveClockOn(!store.clockOn())
-                refresh()
-            } else if (i == 0) showInput("サーバーURL", Api.serverUrl.ifEmpty { "http://" }) {
-                if (Api.setServerUrl(it)) refresh() else toast("URLが正しくありません")
-            } else showInput("CA証明書URL", "http://") { url ->
-                worker.execute {
-                    val ok = try {
-                        Api.importCa(url)
-                        true
-                    } catch (e: Exception) {
-                        Log.e("Settings", "import ca failed", e)
-                        false
-                    }
-                    worker.post {
-                        refresh()
-                        toast(if (!ok) "CA証明書を取り込めません" else if (url.isBlank()) "CA証明書を削除しました" else "CA証明書を取り込みました")
-                    }
-                }
+            when (i) {
+                0 -> toggleNotify()
+                1 -> store.saveClockOn(!store.clockOn())
+                else -> openConnectionSettings()
             }
+            refresh()
             false
+        }
+    }
+
+    private fun openConnectionSettings() {
+        var refresh = {}
+        val rows = listOf(
+            SettingRow("サーバーURL", { Api.serverUrl.ifEmpty { "未設定" } }),
+            SettingRow("CA証明書", { if (Api.hasCa) "インポート済み" else "なし" }),
+        )
+        refresh = showSettings("接続設定", null, rows) { i ->
+            if (i == 0) editServerUrl(refresh) else if (Api.hasCa) showCaMenu(refresh) else importCa(refresh)
+            false
+        }
+    }
+
+    private fun editServerUrl(refresh: () -> Unit) = showInput("サーバーURL", Api.serverUrl.ifEmpty { "http://" }) { input ->
+        val url = Api.normalizeServerUrl(input) ?: return@showInput toast("URLが正しくありません")
+        val save = {
+            Api.setServerUrl(url)
+            refresh()
+        }
+        when (Api.serverUrl) {
+            url -> {}
+            "" -> save()
+            else -> showMenu("サーバーURL", listOf("変更" to save, "キャンセル" to {}), "サーバーURLを変更しますか？\n$url", focus = 1)
+        }
+    }
+
+    private fun showCaMenu(refresh: () -> Unit) = showMenu("CA証明書", listOf(
+        "別の証明書をインポート" to { importCa(refresh) },
+        "削除" to { confirmRemoveCa(refresh) },
+    ))
+
+    private fun confirmRemoveCa(refresh: () -> Unit) = showMenu("CA証明書", listOf(
+        "削除" to {
+            Api.removeCa()
+            refresh()
+            toast("CA証明書を削除しました")
+        },
+        "キャンセル" to {},
+    ), "CA証明書を削除しますか？", focus = 1)
+
+    private fun importCa(refresh: () -> Unit) = showInput("CA証明書URL", "http://") { url ->
+        worker.execute {
+            val ok = try {
+                Api.importCa(url)
+                true
+            } catch (e: Exception) {
+                Log.e("Settings", "import ca failed", e)
+                false
+            }
+            worker.post {
+                refresh()
+                toast(if (ok) "CA証明書をインポートしました" else "CA証明書をインポートできません")
+            }
         }
     }
 

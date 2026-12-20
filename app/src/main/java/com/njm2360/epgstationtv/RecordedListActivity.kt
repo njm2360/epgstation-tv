@@ -127,6 +127,7 @@ class RecordedListActivity : AppCompatActivity() {
 
     private lateinit var main: Pane
     private lateinit var group: Pane
+    private lateinit var groupShade: View
     private val active get() = if (groupRuleId != null) group else main
     private lateinit var root: LinearLayout
     private lateinit var titleText: TextView
@@ -386,10 +387,16 @@ class RecordedListActivity : AppCompatActivity() {
         group.view.visibility = View.GONE
         group.view.background = frameBackground(8, 3)
         group.view.setPadding(dp(16), dp(12), dp(16), dp(6))
+        groupShade = View(this).apply {
+            setBackgroundColor(DIM_COLOR)
+            visibility = View.GONE
+        }
         // 枠はタブの下半分に重ねる。重ねた分で1ページの行が枠に収まる
         val lists = FrameLayout(this).apply {
             clipChildren = false
             addView(main.view)
+            // キーガイドを除く画面全体に広げる。余白はscreenのcontentの余白を打ち消す値。上は画面の外まで出す
+            addView(groupShade, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT).apply { setMargins(-dp(32), -dp(200), -dp(32), -dp(6)) })
             addView(group.view, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT).apply { topMargin = -dp(28) })
         }
         val content = LinearLayout(this).apply {
@@ -398,7 +405,7 @@ class RecordedListActivity : AppCompatActivity() {
             addView(tabBar, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { bottomMargin = dp(6) })
             addView(lists, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
         }
-        root = screen(header(titleText, remainingText), content, keyGuide())
+        root = screen(header(titleText, remainingText), content, keyGuide()).apply { clipChildren = false }
         setContentView(root)
         renderHeader()
         main.message.showMessage("読み込み中")
@@ -482,6 +489,7 @@ class RecordedListActivity : AppCompatActivity() {
             root.addView(keyGuide(), LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
         }
         renderPane(main)
+        groupShade.setOpen(groupRuleId != null)
         group.view.setOpen(groupRuleId != null, scaleFrom = POPUP_SCALE_FROM)
         if (groupRuleId != null) renderPane(group)
     }

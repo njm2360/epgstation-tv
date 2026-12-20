@@ -1,7 +1,9 @@
 package com.njm2360.epgstationtv
 
 import android.animation.ArgbEvaluator
+import android.animation.ObjectAnimator
 import android.animation.ValueAnimator
+import android.app.Activity
 import android.app.Dialog
 import android.content.Context
 import android.graphics.Canvas
@@ -12,6 +14,7 @@ import android.graphics.RectF
 import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.InsetDrawable
 import android.graphics.drawable.StateListDrawable
 import android.text.InputType
 import android.text.Spannable
@@ -382,6 +385,26 @@ fun TextView.setSelectable(enabled: Boolean) {
     setTextColor(if (enabled) TEXT_COLOR else 0xFF9AA0A6.toInt())
 }
 
+// 表示中のポップアップの枠。最後が最も手前
+private val shownPanels = mutableListOf<View>()
+
+/** ポップアップとまとめ番組の枠の後ろに重ねる色 */
+const val DIM_COLOR = 0x80000000.toInt()
+
+/** ポップアップの後ろの画面を暗くする。下端の[bottomInset]は暗くしない */
+private fun View.setDimmed(dimmed: Boolean, bottomInset: Int) {
+    val shade = foreground ?: InsetDrawable(ColorDrawable(Color.BLACK), 0, 0, 0, bottomInset).also {
+        it.alpha = 0
+        foreground = it
+        // AppCompatのレイアウトは画面のforegroundGravityをfill_horizontal|topにしている。高さの無いDrawableはそのままでは描かれない
+        foregroundGravity = Gravity.FILL
+    }
+    ObjectAnimator.ofInt(shade, "alpha", if (dimmed) Color.alpha(DIM_COLOR) else 0).apply {
+        duration = if (dimmed) OPEN_MS else CLOSE_MS
+        setAutoCancel(true)
+    }.start()
+}
+
 /** [keys]は表示中のキーガイドに出す。[heightDp]を指定した場合は[body]を[heightDp]まで広げる */
 private fun Context.popup(title: CharSequence?, body: View, widthDp: Int, keys: KeyEntries, heightDp: Int? = null): Dialog {
     val panel = LinearLayout(this).apply {
@@ -398,7 +421,26 @@ private fun Context.popup(title: CharSequence?, body: View, widthDp: Int, keys: 
         }
         addView(body, LinearLayout.LayoutParams(MATCH_PARENT, if (heightDp == null) WRAP_CONTENT else 0, 1f))
     }
-    val guide = shownGuides.lastOrNull()
+    val guide = shownGuides.lastOrNull { it.context === this }
+    val parentPanel = shownPanels.lastOrNull { it.context === this }
+    // 番組内容はActivityと別のウィンドウなので、画面はキーガイドから求める。キーガイドの無い再生・視聴画面ではActivityのウィンドウを使う
+    val screen: View = (guide?.rootView ?: (this as Activity).window.decorView).findViewById(android.R.id.content)
+    val bottomInset = guide?.height ?: 0
+
+    /** 後ろがポップアップの場合は隠し、画面の場合は暗くする。INVISIBLEにするとカーソルの位置が失われるので、透明にする */
+    fun setBehind(open: Boolean) {
+        if (parentPanel == null) screen.setDimmed(open, bottomInset)
+        else parentPanel.animate().alpha(if (open) 0f else 1f).setDuration(if (open) OPEN_MS else CLOSE_MS)
+    }
+    panel.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
+        override fun onViewAttachedToWindow(v: View) {
+            shownPanels += v
+        }
+
+        override fun onViewDetachedFromWindow(v: View) {
+            shownPanels -= v
+        }
+    })
     var before: KeyEntries? = null
     return Dialog(this).apply {
         requestWindowFeature(Window.FEATURE_NO_TITLE)
@@ -412,8 +454,12 @@ private fun Context.popup(title: CharSequence?, body: View, widthDp: Int, keys: 
             @Suppress("UNCHECKED_CAST")
             before = guide?.tag as KeyEntries?
             guide?.showKeys(keys)
+            setBehind(true)
         }
-        setOnDismissListener { before?.let { guide?.showKeys(it) } }
+        setOnDismissListener {
+            before?.let { guide?.showKeys(it) }
+            setBehind(false)
+        }
         val repeatThrottle = KeyRepeatThrottle()
         setOnKeyListener { _, _, event -> event.action == KeyEvent.ACTION_DOWN && !repeatThrottle.accept(event) }
     }
@@ -490,7 +536,7 @@ fun Context.showMenu(
     message: CharSequence? = null,
     focus: Int = 0,
     horizontal: Boolean = message != null,
-    widthDp: Int = if (message == null) 360 else 560,
+    widthDp: Int = if (message == null) 280 else 560,
     content: View? = message?.let { text ->
         label(17f).apply {
             this.text = text
@@ -542,7 +588,7 @@ fun Context.showMenu(
     (adjustView ?: (views.drop(focus) + views).firstOrNull { it.isFocusable })?.requestFocus()
 }
 
-/** [choices]がある場合は選択肢を並べ、[value]と同じものを塗る。[side]は左右キーで-1・1を受け取る */
+/** [choices]がある場合は選択肢を並べ、[value]と同じものを塗る。[value]が空の場合は値の枠を描かない。[side]は左右キーで-1・1を受け取る */
 class SettingRow(val label: String, val value: () -> String, val choices: List<String>? = null, val side: ((Int) -> Unit)? = null)
 
 /** [onEnter]は項目の位置（[button]がある場合は[button]が0）を受け取り、trueで閉じる。戻り値は行の表示を更新する関数 */
@@ -553,7 +599,7 @@ fun Context.showSettings(title: String, button: String?, rows: List<SettingRow>,
     }
     val keys = popupKeys(Key.UP_DOWN).toMutableList()
     if (rows.any { it.side != null }) keys.add(1, Key.LEFT_RIGHT to "設定変更")
-    val dialog = popup(title, list, 640, keys)
+    val dialog = popup(title, list, 460, keys)
     val views = mutableListOf<View>()
     var refresh = {}
     if (button != null) views += label(17f).apply {
@@ -566,7 +612,9 @@ fun Context.showSettings(title: String, button: String?, rows: List<SettingRow>,
         val cells = (row.choices ?: listOf("")).map {
             label(17f).apply {
                 gravity = Gravity.CENTER
-                setPadding(0, dp(4), 0, dp(4))
+                maxLines = 1
+                ellipsize = TextUtils.TruncateAt.END
+                setPadding(dp(8), dp(4), dp(8), dp(4))
             }
         }
         views += LinearLayout(this).apply {
@@ -574,7 +622,7 @@ fun Context.showSettings(title: String, button: String?, rows: List<SettingRow>,
             background = cursorBackground(ROW_COLOR)
             setPadding(dp(16), dp(6), dp(8), dp(6))
             addView(label(17f).apply { text = row.label }, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
-            cells.forEach { addView(it, LinearLayout.LayoutParams(dp(300) / cells.size, WRAP_CONTENT)) }
+            cells.forEach { addView(it, LinearLayout.LayoutParams(dp(220) / cells.size, WRAP_CONTENT)) }
             setOnSideKey { delta ->
                 row.side?.invoke(delta)
                 refresh()
@@ -587,7 +635,7 @@ fun Context.showSettings(title: String, button: String?, rows: List<SettingRow>,
                 cell.text = text
                 val selected = text == value
                 cell.setTextColor(if (selected) TEXT_COLOR else MARK_GREY)
-                cell.background = if (selected) rounded(0xFFFFFFFF.toInt(), 2, ROW_LINE_COLOR) else null
+                cell.background = if (selected && value.isNotEmpty()) rounded(0xFFFFFFFF.toInt(), 2, ROW_LINE_COLOR) else null
             }
         }
         update
