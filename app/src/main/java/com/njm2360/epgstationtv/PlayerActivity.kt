@@ -55,7 +55,7 @@ abstract class PlayerActivity : AppCompatActivity() {
         val root = FrameLayout(this)
         root.addView(playerView, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
         timeBar = buildTimeBar()
-        root.addView(timeBar, FrameLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT, timeBarGravity))
+        root.addView(timeBar, FrameLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT, Gravity.TOP))
         setContentView(root)
 
         // 放送のMPEG-2はインターレースで、ハードウェアデコーダがインターレース解除する
@@ -90,11 +90,8 @@ abstract class PlayerActivity : AppCompatActivity() {
 
     // ----再生バー----
 
-    /** Gravity.TOPかGravity.BOTTOM */
-    protected abstract val timeBarGravity: Int
-
-    /** 画面の端から出す */
-    private val timeBarSlide get() = dp(if (timeBarGravity == Gravity.TOP) -TIME_BAR_SLIDE_DP else TIME_BAR_SLIDE_DP).toFloat()
+    /** 画面の上端から出す */
+    private val timeBarSlide get() = -dp(TIME_BAR_SLIDE_DP).toFloat()
 
     /** trueの間は再生バーを自動で消さない */
     protected abstract fun isTimeBarPinned(): Boolean

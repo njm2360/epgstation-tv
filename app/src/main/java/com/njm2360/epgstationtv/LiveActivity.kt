@@ -47,7 +47,6 @@ import java.util.concurrent.TimeUnit
 class LiveActivity : PlayerActivity() {
 
     override val tag = TAG
-    override val timeBarGravity = Gravity.TOP
     private val worker = Worker(this, TAG)
 
     // 番組情報の取得で選局を待たせないよう別スレッドにする

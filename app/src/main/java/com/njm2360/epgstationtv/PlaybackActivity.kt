@@ -28,7 +28,6 @@ import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 class PlaybackActivity : PlayerActivity() {
 
     override val tag = TAG
-    override val timeBarGravity = Gravity.BOTTOM
     private val worker = Worker(this, TAG)
     private var recordedId = 0
     private var videoId = 0
@@ -46,7 +45,8 @@ class PlaybackActivity : PlayerActivity() {
     private var trickLevel = 0
     private var stepAt = 0L
 
-    private lateinit var stateText: TextView
+    private lateinit var stateMark: StateMarkView
+    private lateinit var errorText: TextView
     private lateinit var titleText: TextView
     private lateinit var startText: TextView
     private lateinit var endText: TextView
@@ -84,7 +84,8 @@ class PlaybackActivity : PlayerActivity() {
 
             override fun onPlayerError(error: PlaybackException) {
                 Log.e(TAG, "player error", error)
-                stateText.text = "再生できません"
+                stateMark.visibility = View.GONE
+                errorText.visibility = View.VISIBLE
                 showTimeBar()
             }
         })
@@ -219,8 +220,13 @@ class PlaybackActivity : PlayerActivity() {
         if (target == 0L || target == limit) setTrickLevel(0)
     }
 
+    /** 上に番組名、その下に左から再生状態・経過時間・再生位置・総再生時間 */
     override fun buildTimeBarContent(): View {
-        stateText = stateLabel(20f)
+        stateMark = StateMarkView(this, RATES.size)
+        errorText = stateLabel(20f).apply {
+            text = "再生できません"
+            visibility = View.GONE
+        }
         titleText = titleLabel()
         startText = label(20f)
         endText = label(20f)
@@ -229,20 +235,17 @@ class PlaybackActivity : PlayerActivity() {
             progressTintList = ColorStateList.valueOf(MARK_BLUE)
             progressBackgroundTintList = ColorStateList.valueOf(0xFF8E9399.toInt())
         }
-        val top = LinearLayout(this).apply {
-            gravity = Gravity.CENTER_VERTICAL
-            addView(stateText)
-            addView(titleText, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f).apply { leftMargin = dp(16) })
-        }
         val bottom = LinearLayout(this).apply {
             gravity = Gravity.CENTER_VERTICAL
-            addView(startText)
+            addView(stateMark, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT))
+            addView(errorText)
+            addView(startText, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { leftMargin = dp(16) })
             addView(progress, LinearLayout.LayoutParams(0, dp(8), 1f).apply { setMargins(dp(16), 0, dp(16), 0) })
             addView(endText)
         }
         return LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            addView(top)
+            addView(titleText)
             addView(bottom, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = dp(8) })
         }
     }
@@ -251,13 +254,7 @@ class PlaybackActivity : PlayerActivity() {
     override fun isTimeBarPinned() = !started || player.playerError != null || !player.playWhenReady || trickLevel != 0
 
     override fun updateTimeBar() {
-        if (player.playerError == null) stateText.text = when {
-            // 段の位置を塗る。早送り4段目は▷▷▷▶▷
-            trickLevel > 0 -> (1..RATES.size).joinToString("") { if (it == trickLevel) "▶" else "▷" }
-            trickLevel < 0 -> (RATES.size downTo 1).joinToString("") { if (it == -trickLevel) "◀" else "◁" }
-            player.playWhenReady -> "▶"
-            else -> "❚❚"
-        }
+        stateMark.show(trickLevel, paused = !player.playWhenReady)
         val position = player.currentPosition
         val duration = durationMs()
         startText.text = formatDuration(position)
