@@ -89,12 +89,12 @@ class Reserve(
 /** 番組の開始時刻の条件。[start]時から[range]時間に始まる番組と一致する。[week]は番組の開始日時の曜日 */
 data class RuleTime(val week: Int, val start: Int, val range: Int)
 
-/** 放送局が1つでないルールは[channelId]がnull。時刻指定のルールと、時間帯が無いルールは[times]が空 */
-class Rule(val id: Int, val channelId: Long?, val times: List<RuleTime>, val keyword: String, val enable: Boolean) {
+/** 放送局が1つでないルールは[channelId]がnull。時刻指定のルールと、時間帯が無いルールは[times]が空。[hasOtherConditions]は、アプリが作る毎週予約に無い検索条件があるか */
+class Rule(val id: Int, val channelId: Long?, val times: List<RuleTime>, val keyword: String, val enable: Boolean, hasOtherConditions: Boolean) {
     val week get() = times.firstOrNull()?.week ?: 0
 
     /** 毎週予約として登録した番組の開始時刻の時。アプリが作る毎週予約と形が違うルールはnull */
-    val repeatHour = if (channelId == null || keyword.isEmpty()) null else repeatHour(times)
+    val repeatHour = if (channelId == null || keyword.isEmpty() || hasOtherConditions) null else repeatHour(times)
 }
 
 class ReserveConflictException : IOException("reserve conflict")
@@ -441,6 +441,9 @@ object Api {
                 .map { RuleTime(it.getInt("week"), it.getInt("start"), it.getInt("range")) },
             keyword = search.stringOrEmpty("keyword"),
             enable = o.getJSONObject("reserveOption").getBoolean("enable"),
+            hasOtherConditions = listOf("keyRegExp", "description", "extended", "isFree").any { search.optBoolean(it) } ||
+                listOf("genres", "searchPeriods").any { (search.optJSONArray(it)?.length() ?: 0) > 0 } ||
+                search.stringOrEmpty("ignoreKeyword").isNotEmpty() || !search.isNull("durationMax"),
         )
     }
 

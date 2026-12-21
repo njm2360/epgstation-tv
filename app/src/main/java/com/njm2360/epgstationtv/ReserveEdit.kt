@@ -227,13 +227,15 @@ private const val RULE_WAIT_MS = 300L
 
 private val BRACKETED = Regex("\\[[^\\]]*\\]")
 private val LEADING_MARKS = Regex("^(<[^>]*>|【[^】]*】|\\([^)]*\\)|[#\\s　「『(▼▽])+")
-private val KEYWORD_END = Regex("[\\s　#(「」『』【\\[▼▽]+")
 
-/** 同じ時間帯の別番組にも付くので、次の語も条件に入れる語 */
-private val GENRE_WORDS = setOf("アニメ", "TVアニメ", "テレビアニメ", "映画", "ドラマ", "特撮")
+/** 記号の後には回ごとに変わる見出しが続く。「★」「!」などは番組名の一部の場合もあるので、4文字以上の語の後だけで区切る */
+private val KEYWORD_END = Regex("(?:[\\s　#(「」『』【\\[▼▽]|(?<=[^\\s　#(「」『』【\\[▼▽!?！？★☆◆…]{4})[!?！？★☆◆…])+")
 
-/** []と、先頭の<>・【】・()・記号を除き、最初の区切り文字の手前まで。例「[終]<水ドラ★イレブン>小麦とバターと復讐と #12[字]」→「小麦とバターと復讐と」。空白で区切った語は、EPGStationがすべて含む番組を探す。作れない場合は空 */
+/** 同じ時間帯の別番組にも付くので、次の語も条件に入れる語。英字は大文字 */
+private val COMMON_WORDS = setOf("アニメ", "TVアニメ", "テレビアニメ", "映画", "ドラマ", "特撮", "ニュース", "NEWS", "THE")
+
+/** []と、先頭の<>・【】・()・記号を除き、最初の区切り文字の手前まで。例「[終]<水ドラ★イレブン>小麦とバターと復讐と #12[字]」→「小麦とバターと復讐と」、「ヒルナンデス!冬の横浜中華街で…」→「ヒルナンデス」。空白で区切った語は、EPGStationがすべて含む番組を探す。作れない場合は空 */
 fun weeklyKeyword(name: String): String {
     val words = name.replace(BRACKETED, " ").replace(LEADING_MARKS, "").split(KEYWORD_END).filter { it.isNotEmpty() }
-    return words.take(if (words.firstOrNull() in GENRE_WORDS) 2 else 1).joinToString(" ")
+    return words.take(if (words.firstOrNull()?.uppercase() in COMMON_WORDS) 2 else 1).joinToString(" ")
 }
