@@ -7,8 +7,8 @@
 | ![録画再生](https://github.com/user-attachments/assets/10d1bdd8-6acc-4a2a-94e8-61adb6c46931) | ![番組表](https://github.com/user-attachments/assets/755e425e-216d-4491-8311-46e8b0d00203) |
 | 録画一覧 | 番組内容 |
 | ![録画一覧](https://github.com/user-attachments/assets/2d170ce0-bb51-4e85-84aa-f1e247fa6905) | ![番組内容](https://github.com/user-attachments/assets/bbbe7f0f-162c-49e3-aabd-1d6e3f54065e) |
-| 予約一覧 | 録画内容確認 |
-| ![予約一覧](https://github.com/user-attachments/assets/06c4a8ab-5b2f-4396-97f2-c417ef0e81ca) | ![録画内容確認](https://github.com/user-attachments/assets/35189c65-d3fd-4ab8-b033-08871acd60a6) |
+| 予約一覧 | 録画の番組内容 |
+| ![予約一覧](https://github.com/user-attachments/assets/06c4a8ab-5b2f-4396-97f2-c417ef0e81ca) | ![録画の番組内容](https://github.com/user-attachments/assets/35189c65-d3fd-4ab8-b033-08871acd60a6) |
 
 ## 機能
 

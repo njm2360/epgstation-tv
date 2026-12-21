@@ -1,5 +1,6 @@
 package com.njm2360.epgstationtv
 
+import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
@@ -15,9 +16,9 @@ import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
-import kotlin.math.roundToInt
 import androidx.activity.addCallback
 import androidx.appcompat.app.AppCompatActivity
+import kotlin.math.roundToInt
 
 /** 録画一覧とまとめ番組の枠 */
 class RecordedListActivity : AppCompatActivity() {
@@ -273,9 +274,7 @@ class RecordedListActivity : AppCompatActivity() {
             "先頭から再生" to { play(r, fromStart = true) }.enabledIf(single),
             "つづきから再生" to { play(r, fromStart = false) }.enabledIf(single),
             "番組消去" to { confirmDelete(deleteTargets, isPartial = !selecting && deleteTargets.size < row.programs.size) }.enabledIf(deleteTargets.isNotEmpty()),
-            "内容確認" to {
-                showDescription(r.name, "${formatDate(r.startAt)} ${formatTime(r.startAt)}  ${formatLength(r)}  ${channels[r.channelId]?.name.orEmpty()}", r.description, r.extended)
-            }.enabledIf(single),
+            "番組内容" to { showRecordedDescription(r, channels[r.channelId]) }.enabledIf(single),
             (if (r.isProtected) "プロテクト解除" else "プロテクト設定") to { setProtected(r, !r.isProtected) }.enabledIf(single),
             (if (grouped) "全番組表示へ" else "まとめ表示へ") to {
                 grouped = !grouped
@@ -512,11 +511,6 @@ class RecordedListActivity : AppCompatActivity() {
 
     private fun channelText(r: Recorded) = "地上D ${channels[r.channelId]?.number.orEmpty()}"
 
-    private fun formatLength(r: Recorded): String {
-        val minutes = (r.endAt - r.startAt) / 60_000
-        return "%d:%02d".format(minutes / 60, minutes % 60)
-    }
-
     companion object {
         private const val TAG = "RecordedList"
         private const val PAGE_SIZE = 8
@@ -528,4 +522,20 @@ class RecordedListActivity : AppCompatActivity() {
         /** カーソルの無い行の高さ。カーソルの行は2行分 */
         private const val ROW_HEIGHT_DP = 37
     }
+}
+
+/** 録画一覧と再生画面に共通の番組内容 */
+fun Context.showRecordedDescription(r: Recorded, channel: Channel?) {
+    val header = listOf(
+        "地上D ${channel?.let { "${it.number} ${it.name}" }.orEmpty()}",
+        formatDate(r.startAt, "yyyy/M/d(E)"),
+        "録画開始${formatTime(r.startAt)}",
+        "録画時間${formatLength(r)}",
+    )
+    showDescription(r.name, header.joinToString("　"), r.description, r.extended)
+}
+
+private fun formatLength(r: Recorded): String {
+    val minutes = (r.endAt - r.startAt) / 60_000
+    return "%d:%02d".format(minutes / 60, minutes % 60)
 }

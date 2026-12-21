@@ -28,7 +28,7 @@ fun weekdayColor(ms: Long) = when (Calendar.getInstance().apply { timeInMillis =
     else -> null
 }
 
-fun formatDate(ms: Long): String = SimpleDateFormat("M/d(E)", Locale.JAPAN).format(Date(ms))
+fun formatDate(ms: Long, pattern: String = "M/d(E)"): String = SimpleDateFormat(pattern, Locale.JAPAN).format(Date(ms))
 
 fun formatTime(ms: Long): String = SimpleDateFormat("H:mm", Locale.JAPAN).format(Date(ms))
 
