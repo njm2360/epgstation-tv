@@ -22,10 +22,10 @@ import androidx.appcompat.app.AppCompatActivity
 /** 録画一覧とまとめ番組の枠 */
 class RecordedListActivity : AppCompatActivity() {
 
-    /** まとめ番組は同じルールの番組を古い順に持つ */
+    /** まとめ番組は同じルールの番組を古い順に持ち、最後に録画した番組の内容と位置で出す */
     private class Row(val programs: List<Recorded>, val isGroup: Boolean) : PagedRow {
-        val head get() = programs[0]
-        override val key get() = if (isGroup) "rule:${head.ruleId}" else "recorded:${head.id}"
+        val shown get() = programs.last()
+        override val key get() = if (isGroup) "rule:${shown.ruleId}" else "recorded:${shown.id}"
         val selectableIds get() = programs.filter { it.isDeletable }.map { it.id }
     }
 
@@ -153,7 +153,7 @@ class RecordedListActivity : AppCompatActivity() {
                 val group = byRule[r.ruleId]
                 when {
                     group == null || group.size < 2 -> Row(listOf(r), false)
-                    group[0] === r -> Row(group, true)
+                    group.last() === r -> Row(group, true)
                     else -> null
                 }
             }
@@ -186,7 +186,7 @@ class RecordedListActivity : AppCompatActivity() {
     }
 
     private fun onCursorMoved() {
-        groupRuleId?.let { store.saveGroupCursor(it, group.current!!.head.id) }
+        groupRuleId?.let { store.saveGroupCursor(it, group.current!!.shown.id) }
         render()
     }
 
@@ -198,13 +198,13 @@ class RecordedListActivity : AppCompatActivity() {
 
     private fun open(row: Row) {
         if (!row.isGroup) {
-            play(row.head, fromStart = false)
+            play(row.shown, fromStart = false)
             return
         }
-        val ruleId = row.head.ruleId ?: return
+        val ruleId = row.shown.ruleId ?: return
         val rows = groupRows(ruleId)
-        val saved = rows.indexOfFirst { it.head.id == store.groupCursor(ruleId) }
-        val unwatched = rows.indexOfFirst { !store.isWatched(it.head.id) }
+        val saved = rows.indexOfFirst { it.shown.id == store.groupCursor(ruleId) }
+        val unwatched = rows.indexOfFirst { !store.isWatched(it.shown.id) }
         val index = when {
             saved >= 0 -> saved
             unwatched >= 0 -> unwatched
@@ -231,7 +231,7 @@ class RecordedListActivity : AppCompatActivity() {
     /** 項目は常に同じ並びにして、使えない項目は灰色にする */
     private fun showSubmenu() {
         val row = active.current ?: return
-        val r = row.head
+        val r = row.shown
         val selecting = selected.isNotEmpty()
         val single = !selecting && !row.isGroup
         val deleteTargets = when {
@@ -438,7 +438,7 @@ class RecordedListActivity : AppCompatActivity() {
     }
 
     private fun bindRow(views: RowViews, row: Row) {
-        val r = row.head
+        val r = row.shown
         val ids = row.selectableIds
         val marks = listOfNotNull(
             ("✓" to MARK_BLUE).takeIf { ids.isNotEmpty() && selected.containsAll(ids) },
