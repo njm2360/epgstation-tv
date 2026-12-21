@@ -2,7 +2,7 @@ package com.njm2360.epgstationtv
 
 import android.content.Context
 
-/** 視聴の状態。EPGStationに保存するAPIが無いので本体に持つ */
+/** 視聴の状態と、一度だけ出すお知らせの記録。EPGStationに保存するAPIが無いので本体に持つ */
 class ViewingStore(context: Context) {
     private val prefs = context.getSharedPreferences("viewing", Context.MODE_PRIVATE)
 
@@ -24,6 +24,11 @@ class ViewingStore(context: Context) {
     fun lastPlayed() = prefs.getInt("last_played", -1)
 
     fun saveLastPlayed(recordedId: Int) = prefs.edit().putInt("last_played", recordedId).apply()
+
+    /** 終了を知らせた最終回の録画 */
+    fun seriesEndNotified(ruleId: Int) = prefs.getInt("series_end_$ruleId", -1)
+
+    fun saveSeriesEndNotified(ruleId: Int, recordedId: Int) = prefs.edit().putInt("series_end_$ruleId", recordedId).apply()
 
     fun lastChannel() = prefs.getLong("last_channel", 0)
 

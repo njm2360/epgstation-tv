@@ -163,10 +163,12 @@ class RecordedListActivity : AppCompatActivity() {
 
     private fun load() {
         worker.execute {
+            val newRecorded: List<Recorded>
+            val newRules: Map<Int, Rule>
             try {
                 val newChannels = channels.ifEmpty { Api.channels() }
-                val newRecorded = Api.recorded().sortedBy { it.startAt }
-                val newRules = Api.rules().associateBy { it.id }
+                newRecorded = Api.recorded().sortedBy { it.startAt }
+                newRules = Api.rules().associateBy { it.id }
                 val available = Api.storageAvailableOrNull()
                 worker.post {
                     remainingText.showRemaining(available)
@@ -181,6 +183,13 @@ class RecordedListActivity : AppCompatActivity() {
             } catch (e: Exception) {
                 worker.logError("load", e)
                 worker.post { main.showMessage("録画一覧を取得できません") }
+                return@execute
+            }
+            try {
+                val (rule, last) = findEndedSeries(newRecorded, newRules.values) ?: return@execute
+                worker.post { notifySeriesEnd(rule, last) }
+            } catch (e: Exception) {
+                worker.logWarning("series end", e)
             }
         }
     }
@@ -194,6 +203,28 @@ class RecordedListActivity : AppCompatActivity() {
             .associate { it.id to it.videoSize / (it.endAt - it.startAt) }
         val median = rates.values.sorted().getOrNull(rates.size / 2) ?: return emptySet()
         return rates.filterValues { it < median / 2 }.keys
+    }
+
+    /** 最終回を録画し、予約が残っていない毎週予約のうち、まだ知らせていないものと、最終回の録画。workerで呼ぶ */
+    private fun findEndedSeries(recorded: List<Recorded>, rules: Collection<Rule>): Pair<Rule, Recorded>? {
+        // recordedは古い順なので、associateByにはルールごとの最新の番組が残る
+        val ended = recorded.filter { !it.isRecording && it.ruleId != null }.associateBy { it.ruleId!! }
+            .filter { (ruleId, last) -> "[終]" in last.name && last.id > store.seriesEndNotified(ruleId) }
+        if (ended.isEmpty()) return null
+        // isOverlapは、ルールの設定により録画済みの番組として録画しない予約
+        val reserved = Api.reserves().filter { !it.isOverlap }.map { it.ruleId }.toSet()
+        return rules.firstOrNull { it.id in ended && it.id !in reserved && it.enable && ReserveType.of(it).isRepeat }?.let { it to ended.getValue(it.id) }
+    }
+
+    /** 最終回ごとに一度だけ出す。どちらの項目でも読み直し、ほかに終了した毎週予約があれば続けて出す */
+    private fun notifySeriesEnd(rule: Rule, last: Recorded) {
+        // ポップアップの操作中と、ほかの画面へ移った後は出さない。次の読み込みで出す
+        if (!hasWindowFocus()) return
+        store.saveSeriesEndNotified(rule.id, last.id)
+        showMenu("シリーズ終了", listOf(
+            "予約を取り消す" to { update("予約を取り消せません") { Api.disableRule(rule.id) } },
+            "あとで" to { load() },
+        ), message = "「${rule.keyword}」の最終回を録画しました。\n${ReserveType.of(rule).phrase}を取り消しますか？", focus = 1)
     }
 
     /** [cursorId]の番組を含む行がある場合は、[mainCursorKey]より優先してカーソルを置く。まとめ番組の枠の番組が無くなった場合は枠を閉じる */
