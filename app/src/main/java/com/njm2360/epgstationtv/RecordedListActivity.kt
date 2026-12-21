@@ -103,6 +103,9 @@ class RecordedListActivity : AppCompatActivity() {
 
     /** 古い順 */
     private var recorded = emptyList<Recorded>()
+
+    /** 一部が録画されていない番組のID */
+    private var partial = emptySet<Int>()
     private var available: Long? = null
     private var tab = 0
     private var grouped = true
@@ -169,6 +172,7 @@ class RecordedListActivity : AppCompatActivity() {
                     channels = newChannels
                     rules = newRules
                     recorded = newRecorded
+                    partial = findPartial(newRecorded)
                     // 画面を開いて最初の読み込みでは、最後に再生した番組の行（まとめ番組ではまとめの行）にカーソルを置く
                     rebuild(cursorId = store.lastPlayed().takeIf { main.rows.isEmpty() })
                 }
@@ -177,6 +181,17 @@ class RecordedListActivity : AppCompatActivity() {
                 worker.post { main.showMessage("録画一覧を取得できません") }
             }
         }
+    }
+
+    /**
+     * EPGStationは録画が途中で止まっても番組の開始・終了時刻を変えないので、番組の長さとファイルの大きさから求めたビットレートで判断する。
+     * 放送のTSのビットレートは番組による差が小さいので、一覧の中央値の半分に満たない番組とする。大きさが0の番組は、録画の終了直後でEPGStationがまだ大きさを記録していない
+     */
+    private fun findPartial(recorded: List<Recorded>): Set<Int> {
+        val rates = recorded.filter { !it.isRecording && it.videoSize > 0 && it.endAt > it.startAt }
+            .associate { it.id to it.videoSize / (it.endAt - it.startAt) }
+        val median = rates.values.sorted().getOrNull(rates.size / 2) ?: return emptySet()
+        return rates.filterValues { it < median / 2 }.keys
     }
 
     /** [cursorId]の番組を含む行がある場合は、[mainCursorKey]より優先してカーソルを置く。まとめ番組の枠の番組が無くなった場合は枠を閉じる */
@@ -503,6 +518,7 @@ class RecordedListActivity : AppCompatActivity() {
         // 文字のマークは1つの位置を共用する
         val textMark = when {
             row.isGroup -> (if (isAuto) "おまかせ" else "まとめ") to MARK_GREEN
+            r.id in partial -> "一部\n未実行" to MARK_GREY
             !inGroup && isAuto -> "おま\nかせ" to MARK_GREEN
             else -> null
         }
