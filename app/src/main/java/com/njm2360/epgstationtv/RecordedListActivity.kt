@@ -266,14 +266,13 @@ class RecordedListActivity : AppCompatActivity() {
         val single = !selecting && !row.isGroup
         val deleteTargets = when {
             selecting -> recorded.filter { it.id in selected }
-            single && r.isDeletable -> listOf(r)
-            else -> null
+            else -> row.programs.filter { it.isDeletable }
         }
         fun (() -> Unit).enabledIf(enabled: Boolean) = if (enabled) this else null
         showMenu("サブメニュー", listOf(
             "先頭から再生" to { play(r, fromStart = true) }.enabledIf(single),
             "つづきから再生" to { play(r, fromStart = false) }.enabledIf(single),
-            "番組消去" to deleteTargets?.let { { confirmDelete(it) } },
+            "番組消去" to { confirmDelete(deleteTargets, isPartial = !selecting && deleteTargets.size < row.programs.size) }.enabledIf(deleteTargets.isNotEmpty()),
             "内容確認" to {
                 showDescription(r.name, "${formatDate(r.startAt)} ${formatTime(r.startAt)}  ${formatLength(r)}  ${channels[r.channelId]?.name.orEmpty()}", r.description, r.extended)
             }.enabledIf(single),
@@ -289,8 +288,8 @@ class RecordedListActivity : AppCompatActivity() {
         ))
     }
 
-    /** 複数の場合は番組の欄を出さない */
-    private fun confirmDelete(programs: List<Recorded>) {
+    /** 複数の場合は番組の欄を出さない。[isPartial]はまとめ番組に消去しない番組があるか */
+    private fun confirmDelete(programs: List<Recorded>, isPartial: Boolean) {
         val content = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(20), dp(14), dp(20), dp(4))
@@ -308,6 +307,7 @@ class RecordedListActivity : AppCompatActivity() {
             }, 6)
         }
         add(label(17f).apply { text = if (r == null) "${programs.size}個の番組を消去しますか？" else "消去してもよろしいですか？" }, if (r == null) 0 else 18)
+        if (isPartial) add(label(16f, BAND_COLOR).apply { text = "プロテクト中と録画中の番組は消去しません" }, 6)
         available?.let { bytes ->
             add(label(16f, BAND_COLOR).apply { text = "消去後の空き時間 ${formatRecordable(bytes + programs.sumOf { it.videoSize })}" }, 6)
         }
