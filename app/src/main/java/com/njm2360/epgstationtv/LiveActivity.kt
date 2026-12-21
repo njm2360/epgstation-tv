@@ -63,6 +63,7 @@ class LiveActivity : PlayerActivity() {
     private lateinit var titleText: TextView
     private lateinit var channelText: TextView
     private lateinit var periodText: TextView
+    private lateinit var recordingMark: View
     private lateinit var stateText: TextView
 
     /** 選局の後、最初のコマが出たか */
@@ -281,7 +282,7 @@ class LiveActivity : PlayerActivity() {
 
     // ----番組情報の表示とキー----
 
-    /** 左に放送局のロゴとリモコンの数字ボタン、その下に3桁番号。右に番組名、その下に放送時間 */
+    /** 左に放送局のロゴとリモコンの数字ボタン、その下に3桁番号。右に番組名、その下に放送時間と録画中の印 */
     override fun buildTimeBarContent(): View {
         logoView = ImageView(this)
         keyText = label(18f, Color.WHITE).apply {
@@ -292,6 +293,7 @@ class LiveActivity : PlayerActivity() {
         titleText = titleLabel().apply { isFallbackLineSpacing = false }
         channelText = label(16f, BAND_COLOR)
         periodText = label(16f, BAND_COLOR)
+        recordingMark = mark("録画中", MARK_RED)
         stateText = stateLabel(16f)
         val station = LinearLayout(this).apply {
             gravity = Gravity.CENTER_VERTICAL
@@ -306,7 +308,9 @@ class LiveActivity : PlayerActivity() {
         val bottom = LinearLayout(this).apply {
             gravity = Gravity.CENTER_VERTICAL
             addView(channelText, LinearLayout.LayoutParams(dp(STATION_DP), WRAP_CONTENT))
-            addView(periodText, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+            addView(periodText)
+            addView(recordingMark, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { leftMargin = dp(12) })
+            addView(View(context), LinearLayout.LayoutParams(0, 0, 1f))
             addView(stateText)
         }
         return LinearLayout(this).apply {
@@ -330,6 +334,7 @@ class LiveActivity : PlayerActivity() {
         channelText.text = column?.let { "地上D ${it.number}" }
         titleText.text = program?.let { programName(it.name) }
         periodText.text = program?.let { "${formatTime(it.startAt)}～${formatTime(it.endAt)}" }
+        recordingMark.visibility = if (recordingReserves(now).any { it.channelId == channelId }) View.VISIBLE else View.GONE
         stateText.text = failure ?: "選局中"
         stateText.visibility = if (playing) View.INVISIBLE else View.VISIBLE
     }
