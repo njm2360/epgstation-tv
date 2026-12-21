@@ -189,20 +189,21 @@ class ReserveListActivity : AppCompatActivity() {
         val rule = row.repeatRule
         val r = row.reserve
         val run = ::update
+        val stop = r?.takeIf { it.isRecordingAt(System.currentTimeMillis()) }?.let { stopItem(it, run) }
         if (rule != null) return showMenu(null, listOf(
-            "修正" to { showReserveChange(r, rule, run) },
+            stop ?: ("修正" to { showReserveChange(r, rule, run) }),
             "毎週一覧" to { startActivity(screenIntent(this, Mode.WEEKLY, rule.id)) },
         ))
         r!!
         when {
-            mode == Mode.LIST && r.ruleId == null && canChange(r, null) -> showMenu(null, listOf("修正" to { showReserveChange(r, null, run) }))
+            mode == Mode.LIST && r.ruleId == null && canChange(r, null) -> showMenu(null, listOf(stop ?: ("修正" to { showReserveChange(r, null, run) })))
             mode == Mode.LIST -> showReserveEdit(r, rules[r.ruleId], run)
             mode == Mode.WEEKLY && r.isConflict -> startActivity(conflictIntent(this, r))
-            mode == Mode.WEEKLY -> showMenu(null, listOf(skipItem(r, run)))
+            mode == Mode.WEEKLY -> showMenu(null, listOf(stop ?: skipItem(r, run)))
             else -> {
                 val type = typeOf(row)
                 val rule = rules[r.ruleId]
-                showMenu("予約修正", listOfNotNull(
+                showMenu("予約修正", if (stop != null) listOf(stop) else listOfNotNull(
                     ("修正" to { showReserveChange(r, rule, run) }).takeIf { canChange(r, rule) },
                     ("取り消し" to { confirmCancel(r.name) { update { Api.deleteReserve(r.id) } } }).takeUnless { r.isSkip || type == ReserveType.AUTO },
                     r.ruleId?.let { skipItem(r, run) },
@@ -217,11 +218,14 @@ class ReserveListActivity : AppCompatActivity() {
         if (r != null) items += "番組内容" to {
             showDescription(r.name, "${formatPeriod(r.startAt, r.endAt)}  ${channels[r.channelId]?.name.orEmpty()}", r.description, r.extended)
         }
-        if (r?.ruleId != null) items += skipItem(r, ::update)
-        // おまかせ予約は1回ごとにしか止められないので、予約実行切だけにする
-        if (typeOf(row) != ReserveType.AUTO) items += "予約取り消し" to {
-            confirmCancel(cancelName(row.name, typeOf(row), row.repeatRule)) {
-                update { if (r == null) Api.disableRule(row.repeatRule!!.id) else cancelReserve(r, typeOf(row)) }
+        if (r != null && r.isRecordingAt(System.currentTimeMillis())) items += stopItem(r, ::update)
+        else {
+            if (r?.ruleId != null) items += skipItem(r, ::update)
+            // おまかせ予約は1回ごとにしか止められないので、予約実行切だけにする
+            if (typeOf(row) != ReserveType.AUTO) items += "予約取り消し" to {
+                confirmCancel(cancelName(row.name, typeOf(row), row.repeatRule)) {
+                    update { if (r == null) Api.disableRule(row.repeatRule!!.id) else cancelReserve(r, typeOf(row)) }
+                }
             }
         }
         showMenu("サブメニュー", items)
@@ -257,11 +261,11 @@ class ReserveListActivity : AppCompatActivity() {
         val note = if (mode != Mode.CONFLICT) null else label(17f).apply {
             // 予約できなかった番組は一覧に無いので、番組を文で示す
             val target = if (targetId == 0) TextUtils.concat("${formatReservePeriod(conflictStart, conflictEnd)}の「", programName(intent.getStringExtra(EXTRA_NAME).orEmpty()), "」") else "選択中の予約"
-            text = TextUtils.concat(target, "と時間帯が重なる予約を表示しています。\n重複を解消するには、いずれかの予約を取り消してください。")
+            text = TextUtils.concat(target, "と時間帯が重なる予約を表示しています。\n「重複」が付いた予約は、一部またはすべてが録画できません。重複を解消するには、いずれかの予約を取り消してください。")
             linePitch(22)
             setPadding(dp(8), 0, 0, dp(8))
         }
-        // 予約重複確認は上の文に番組名が入ると4行になる場合がある
+        // 予約重複確認は上の文に番組名が入ると5行になる場合がある
         val pageSize = if (mode == Mode.CONFLICT) 6 else 8
         list = PagedList(this, pageSize, "予約がありません", ::buildRow, ::drawFocus, ::bindRow, note)
         val keys = if (mode == Mode.LIST) keyGuide(
@@ -355,7 +359,7 @@ class ReserveListActivity : AppCompatActivity() {
             r == null -> setMark(views.statusMark, "番組\nなし", MARK_GREY)
             r.isMissedAt(now) -> setMark(views.statusMark, "未実行", MARK_GREY)
             r.isRecordingAt(now) -> setMark(views.statusMark, "●", Color.TRANSPARENT, MARK_RED)
-            r.isSkip -> setMark(views.statusMark, "実行切", MARK_GREY)
+            r.isSkip -> setMark(views.statusMark, "予約\n実行切", MARK_GREY)
             row.isConflict -> setMark(views.statusMark, "重複", MARK_RED)
             isTimeChanged(r) -> setMark(views.statusMark, "変更\n可", MARK_BLUE)
             else -> setMark(views.statusMark, "録画\n可能", MARK_BLUE)

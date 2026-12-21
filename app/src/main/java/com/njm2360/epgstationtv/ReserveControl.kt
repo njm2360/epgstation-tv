@@ -77,6 +77,9 @@ class ReserveControl(
         update("予約を変更できません", action)
     }
 
+    /** 録画中の[r]を、確認してから止める */
+    fun stop(r: Reserve) = activity.confirmStop(r) { action -> update("録画を停止できません", action) }
+
     /** 番組内容を開く。[onWatch]は「今すぐ見る」で番組内容を閉じた後に呼ぶ */
     fun showDetail(p: Program, column: Column, onWatch: () -> Unit) {
         refreshDetail = activity.showProgramDetail(
@@ -108,6 +111,6 @@ fun Context.showNewConflict(before: List<Reserve>, after: List<Reserve>) {
 }
 
 private fun Context.showConflict(message: String, conflictScreen: Intent) = showMenu(
-    "予約重複", listOf("はい" to { startActivity(conflictScreen) }, "いいえ" to {}),
+    "予約重複確認", listOf("はい" to { startActivity(conflictScreen) }, "いいえ" to {}),
     message = "$message\n予約重複確認画面を表示しますか？",
 )
