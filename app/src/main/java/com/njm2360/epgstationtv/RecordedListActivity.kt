@@ -21,7 +21,7 @@ import androidx.appcompat.app.AppCompatActivity
 /** 録画一覧とまとめ番組の枠 */
 class RecordedListActivity : AppCompatActivity() {
 
-    /** まとめ番組は同じルールの番組を新しい順に持つ */
+    /** まとめ番組は同じルールの番組を古い順に持つ */
     private class Row(val programs: List<Recorded>, val isGroup: Boolean) : PagedRow {
         val head get() = programs[0]
         override val key get() = if (isGroup) "rule:${head.ruleId}" else "recorded:${head.id}"
@@ -78,6 +78,8 @@ class RecordedListActivity : AppCompatActivity() {
     }
 
     private var channels = emptyMap<Long, Channel>()
+
+    /** 古い順 */
     private var recorded = emptyList<Recorded>()
     private var available: Long? = null
     private var tab = 0
@@ -121,7 +123,7 @@ class RecordedListActivity : AppCompatActivity() {
         worker.execute {
             try {
                 val newChannels = channels.ifEmpty { Api.channels() }
-                val newRecorded = Api.recorded().sortedByDescending { it.startAt }
+                val newRecorded = Api.recorded().sortedBy { it.startAt }
                 val available = Api.storageAvailableOrNull()
                 worker.post {
                     remainingText.showRemaining(available)
@@ -163,9 +165,8 @@ class RecordedListActivity : AppCompatActivity() {
         render()
     }
 
-    /** 古い順 */
     private fun groupRows(ruleId: Int) =
-        recorded.filter(tabs[tab].second).filter { it.ruleId == ruleId }.reversed().map { Row(listOf(it), false) }
+        recorded.filter(tabs[tab].second).filter { it.ruleId == ruleId }.map { Row(listOf(it), false) }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         if (event.action != KeyEvent.ACTION_DOWN) return super.dispatchKeyEvent(event)
