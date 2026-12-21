@@ -1,5 +1,7 @@
 package com.njm2360.epgstationtv
 
+import android.content.Context
+import android.content.Intent
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 
@@ -31,15 +33,14 @@ class ReserveControl(
         refreshDetail?.invoke()
     }
 
-    /** [conflictsBefore]がある場合は、新たに重複になった予約を知らせる。[worker]で呼ぶ */
-    fun load(conflictsBefore: Set<Int>? = null) {
+    /** [before]は予約を変える前の一覧で、ある場合は新たに重複になった予約を知らせる。[worker]で呼ぶ */
+    fun load(before: List<Reserve>? = null) {
         try {
             val list = Api.reserves()
             val newRules = Api.rules()
             worker.post {
                 set(list, newRules)
-                val conflict = list.firstOrNull { it.isConflict && conflictsBefore != null && it.id !in conflictsBefore }
-                if (conflict != null) showConflict(conflict)
+                if (before != null) activity.showNewConflict(before, list)
             }
             onLoad()
         } catch (e: Exception) {
@@ -48,38 +49,22 @@ class ReserveControl(
     }
 
     private fun update(errorText: String, action: () -> Unit) {
-        val conflictsBefore = reserves.filter { it.isConflict }.map { it.id }.toSet()
-        worker.update(errorText, action) { load(conflictsBefore) }
+        val before = reserves
+        worker.updateReserves(activity, errorText, action) { load(before) }
     }
 
     /** [week]はルールの曜日。0は1回だけの予約 */
     fun reserve(p: Program, channelId: Long, week: Int = 0) = update("予約できません") {
         try {
             if (week == 0) Api.addReserve(p.id) else addRepeatRule(channelId, p.name, p.startAt, p.endAt, week)
-            worker.post { Toast.makeText(activity, "予約しました", Toast.LENGTH_LONG).show() }
         } catch (e: ReserveConflictException) {
-            worker.post { showRejectedConflict(p) }
+            throw RefusedReserveException(p.name, p.startAt, p.endAt, p.id)
         }
-    }
-
-    private fun showRejectedConflict(p: Program) {
-        activity.showMenu(
-            "予約重複",
-            listOf("はい" to { activity.startActivity(ReserveListActivity.conflictIntent(activity, p)) }, "いいえ" to {}),
-            message = "チューナーが空いていないため予約できません。\n予約重複確認画面を表示しますか？",
-        )
+        worker.post { Toast.makeText(activity, "予約しました", Toast.LENGTH_LONG).show() }
     }
 
     fun edit(r: Reserve) = activity.showReserveEdit(r, rules[r.ruleId]) { action ->
         update("予約を変更できません", action)
-    }
-
-    private fun showConflict(r: Reserve) {
-        activity.showMenu(
-            "予約重複",
-            listOf("はい" to { activity.startActivity(ReserveListActivity.conflictIntent(activity, r)) }, "いいえ" to {}),
-            message = "予約が重複しています。\n予約が実行されない場合があります。\n予約重複確認画面を表示しますか？",
-        )
     }
 
     /** 番組内容を開く。[onWatch]は「今すぐ見る」で番組内容を閉じた後に呼ぶ */
@@ -95,3 +80,24 @@ class ReserveControl(
         )
     }
 }
+
+/** [Worker.update]と同じ。断られた予約は予約重複確認へ案内する */
+fun Worker.updateReserves(context: Context, errorText: String, action: () -> Unit, reload: () -> Unit) = update(errorText, {
+    try {
+        action()
+    } catch (e: RefusedReserveException) {
+        post { context.showConflict("チューナーが空いていないため$errorText。", ReserveListActivity.conflictIntent(context, e)) }
+    }
+}, reload)
+
+/** 予約の変更で新たに重複になった予約を知らせる */
+fun Context.showNewConflict(before: List<Reserve>, after: List<Reserve>) {
+    val known = before.filter { it.isConflict }.map { it.id }.toSet()
+    val r = after.firstOrNull { it.isConflict && it.id !in known } ?: return
+    showConflict("予約が重複しています。\n予約が実行されない場合があります。", ReserveListActivity.conflictIntent(this, r))
+}
+
+private fun Context.showConflict(message: String, conflictScreen: Intent) = showMenu(
+    "予約重複", listOf("はい" to { startActivity(conflictScreen) }, "いいえ" to {}),
+    message = "$message\n予約重複確認画面を表示しますか？",
+)

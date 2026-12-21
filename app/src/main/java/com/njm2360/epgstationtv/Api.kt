@@ -300,6 +300,10 @@ object Api {
         return JSONObject(change("POST", "/rules", body)).getInt("ruleId")
     }
 
+    fun enableRule(id: Int) {
+        change("PUT", "/rules/$id/enable")
+    }
+
     /** 無効にしたルールの予約はEPGStationが消す。取り消しに削除を使うと録画済み番組のruleIdが消え、まとめ番組がばらける */
     fun disableRule(id: Int) {
         change("PUT", "/rules/$id/disable")

@@ -24,9 +24,6 @@ enum class ReserveType(val mark: String, val phrase: String) {
     /** 毎週予約（毎日・月～金・月～土・曜日指定を含む） */
     val isRepeat get() = this != SINGLE && this != AUTO
 
-    /** 設定変更で毎週予約設定を変えられる。[rule]は予約のルール */
-    fun canChange(rule: Rule?) = this == SINGLE || isRepeat && rule != null
-
     companion object {
         fun of(rule: Rule) = when {
             rule.repeatHour == null -> AUTO
@@ -42,6 +39,12 @@ enum class ReserveType(val mark: String, val phrase: String) {
     }
 }
 
+/** チューナーが空いていないため断られた予約。[programId]は予約重複確認で予約し直す番組で、0は予約し直さない */
+class RefusedReserveException(val name: String, val startAt: Long, val endAt: Long, val programId: Long = 0) : Exception("reserve refused: $name")
+
+/** 設定変更で毎週予約設定を変えられる。時間指定予約は番組を持たないので、番組名で探す毎週予約に変えられない。[rule]は予約のルール */
+fun canChange(r: Reserve, rule: Rule?) = if (r.ruleId == null) r.programId != null else rule != null && ReserveType.of(rule).isRepeat
+
 /** [run]は選んだ操作を実行して画面を読み直す */
 fun Context.showReserveEdit(r: Reserve, rule: Rule?, run: (() -> Unit) -> Unit) {
     val type = ReserveType.of(r, rule)
@@ -50,7 +53,7 @@ fun Context.showReserveEdit(r: Reserve, rule: Rule?, run: (() -> Unit) -> Unit) 
         message = TextUtils.concat(reserveSummary(r, type), "\n条件の変更と停止は、EPGStationのWeb画面で行ってください。"), horizontal = false,
     )
     val items = mutableListOf<Pair<String, () -> Unit>>("予約を取り消す" to { confirmCancel(cancelName(r.name, type, rule)) { run { cancelReserve(r, type) } } })
-    if (type.canChange(rule)) items += "詳細設定する" to { showReserveChange(r, rule, run) }
+    if (canChange(r, rule)) items += "詳細設定する" to { showReserveChange(r, rule, run) }
     showMenu("予約修正", items, message = reserveSummary(r, type), horizontal = false)
 }
 
@@ -71,27 +74,45 @@ fun cancelName(name: String, type: ReserveType, rule: Rule?) =
 fun reserveSummary(r: Reserve, type: ReserveType): CharSequence =
     TextUtils.concat("${formatReservePeriod(r.startAt, r.endAt)}の${type.phrase}です。\n", programName(r.name))
 
-/** [r]は予約が0件の毎週予約ではnull、[rule]は手動の予約ではnull。無効化・取り消しの後の操作が失敗すると予約が残らない */
+/** [r]は予約が0件の毎週予約ではnull、[rule]は手動の予約ではnull */
 fun Context.showReserveChange(r: Reserve?, rule: Rule?, run: (() -> Unit) -> Unit) {
     if (rule == null && weeklyKeyword(r!!.name).isEmpty()) return Toast.makeText(this, "この番組は毎週予約できません", Toast.LENGTH_LONG).show()
     val before = rule?.week ?: 0
     // 予約が0件の毎週予約は番組が無いので、ルールの最初の曜日を「毎週同じ曜日」にする
     val sameDay = r?.let { dayBit(it.startAt) } ?: WEEK_ROWS.first { before and it.second != 0 }.second
     showReserveSettings("設定変更", "修正を反映する", before, sameDay) { week ->
-        if (week != before) run {
-            when {
-                rule == null -> {
-                    Api.deleteReserve(r!!.id)
-                    addRepeatRule(r.channelId, r.name, r.startAt, r.endAt, week)
-                }
-                week == 0 -> {
-                    // EPGStationは有効なルールの予約がある番組へのPOST /reservesを拒否する。先にルールを無効にする
-                    Api.disableRule(rule.id)
-                    r?.programId?.let { Api.addReserve(it) }
-                }
-                else -> Api.setRuleTimes(rule.id, repeatTimes(week, rule.repeatHour!!))
-            }
+        if (week != before) run { changeReserve(r, rule, week) }
+    }
+}
+
+/** [week]の0は1回だけの予約。別スレッドで呼ぶ */
+private fun changeReserve(r: Reserve?, rule: Rule?, week: Int) {
+    when {
+        rule == null -> addRepeatRule(r!!.channelId, r.name, r.startAt, r.endAt, week)
+        week == 0 -> try {
+            replaceRule(rule) { r?.programId?.let { Api.addReserve(it) } }
+        } catch (e: ReserveConflictException) {
+            throw RefusedReserveException(r!!.name, r.startAt, r.endAt)
         }
+        else -> {
+            val before = ruleReserves(rule.id).map { it.id }.toSet()
+            Api.setRuleTimes(rule.id, repeatTimes(week, rule.repeatHour!!))
+            settleRule(rule.id, before)
+        }
+    }
+}
+
+/** ルールを無効にして1回だけの予約を[add]する。EPGStationは有効なルールの予約がある番組へのPOST /reservesを拒否するので、ルールを先に無効にする */
+private fun replaceRule(rule: Rule, add: () -> Unit) {
+    Api.disableRule(rule.id)
+    try {
+        add()
+    } catch (e: Exception) {
+        // 無効にして空いたチューナーをほかのルールの重複していた予約が使うと、[add]は断られる。画面を閉じて中断した場合もルールを戻せるように、割り込みを解除する
+        Thread.interrupted()
+        Api.enableRule(rule.id)
+        settleRule(rule.id, emptySet())
+        throw e
     }
 }
 
@@ -175,14 +196,21 @@ fun addRepeatRule(channelId: Long, name: String, startAt: Long, endAt: Long, wee
     val startHour = Calendar.getInstance().apply { timeInMillis = startAt }.get(Calendar.HOUR_OF_DAY)
     // 時間帯が広いので、番組名が同じ数分の番組宣伝を長さで除く
     val minSeconds = minOf((endAt - startAt) / 2, MAX_MIN_DURATION_MS) / 1000
-    val ruleId = Api.addRule(channelId, weeklyKeyword(name), repeatTimes(week, startHour), minSeconds)
-    // EPGStationはPOST /rulesの応答後にルールの予約を作る。重複を知らせるため予約ができるまで待つ
+    settleRule(Api.addRule(channelId, weeklyKeyword(name), repeatTimes(week, startHour), minSeconds), emptySet())
+}
+
+private fun ruleReserves(ruleId: Int) = Api.reserves().filter { it.ruleId == ruleId }
+
+/**
+ * ルールの予約が揃うまで待ち、同じ番組の1回だけの予約を消す。[before]はルールを変える前の予約のID。別スレッドで呼ぶ。
+ * EPGStationはルールを変える要求の応答後にルールの予約を作り直す。1回だけの予約とルールの予約が同じ番組にあると二重に録画する
+ */
+private fun settleRule(ruleId: Int, before: Set<Int>) {
     for (i in 1..RULE_WAIT_TRIES) {
         val reserves = Api.reserves()
         val added = reserves.filter { it.ruleId == ruleId }
-        if (added.isNotEmpty()) {
-            // EPGStationは1回だけの予約とルールの予約が同じ番組にあると二重に録画する
-            val programIds = added.filter { !it.isConflict }.map { it.programId }.toSet()
+        if (added.map { it.id }.toSet() != before) {
+            val programIds = added.filter { !it.isConflict && !it.isSkip }.map { it.programId }.toSet()
             reserves.filter { it.ruleId == null && it.programId != null && it.programId in programIds }.forEach { Api.deleteReserve(it.id) }
             break
         }
@@ -193,7 +221,7 @@ fun addRepeatRule(channelId: Long, name: String, startAt: Long, endAt: Long, wee
 /** 長時間の特番から登録しても通常の回を除かない長さ */
 private const val MAX_MIN_DURATION_MS = 10 * 60 * 1000L
 
-// 実測ではPOST /rulesの応答から0.3秒以内に予約ができた。予約が0件のルールは3秒で打ち切る
+// 実測ではPOST /rulesの応答から0.3秒以内に予約ができた。予約が変わらないルールは3秒で打ち切る
 private const val RULE_WAIT_TRIES = 10
 private const val RULE_WAIT_MS = 300L
 

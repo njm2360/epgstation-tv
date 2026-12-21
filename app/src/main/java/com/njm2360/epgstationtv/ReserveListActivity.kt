@@ -71,6 +71,7 @@ class ReserveListActivity : AppCompatActivity() {
     private var refusedProgramId = 0L
 
     private var channels = emptyMap<Long, Channel>()
+    private var reserves = emptyList<Reserve>()
     private var rules = emptyMap<Int, Rule>()
     private val repeatThrottle = KeyRepeatThrottle()
 
@@ -95,25 +96,31 @@ class ReserveListActivity : AppCompatActivity() {
         load()
     }
 
-    private fun load() {
+    /** [before]は予約を変える前の一覧で、ある場合は新たに重複になった予約を知らせる */
+    private fun load(before: List<Reserve>? = null) {
         worker.execute {
             try {
                 val newChannels = channels.ifEmpty { Api.channels() }
                 // isOverlapは、ルールの設定により録画済みの番組として録画しない予約
-                val reserves = Api.reserves().filter { !it.isOverlap }.sortedBy { it.startAt }
+                val newReserves = Api.reserves().filter { !it.isOverlap }.sortedBy { it.startAt }
                 val newRules = Api.rules().associateBy { it.id }
                 val newRows = when (mode) {
-                    Mode.LIST -> listRows(reserves, newRules)
-                    Mode.WEEKLY -> reserves.filter { it.ruleId == targetId }.map { Row(it) }
-                    Mode.CONFLICT -> reserves.filter { it.startAt < conflictEnd && it.endAt > conflictStart }.map { Row(it) }
+                    Mode.LIST -> listRows(newReserves, newRules)
+                    Mode.WEEKLY -> newReserves.filter { it.ruleId == targetId }.map { Row(it) }
+                    Mode.CONFLICT -> newReserves.filter { it.startAt < conflictEnd && it.endAt > conflictStart }.map { Row(it) }
                 }
                 val available = Api.storageAvailableOrNull()
                 worker.post {
                     remainingText.showRemaining(available)
                     channels = newChannels
+                    reserves = newReserves
                     rules = newRules
-                    list.setRows(newRows, list.current?.key ?: if (mode == Mode.CONFLICT) "reserve$targetId" else null)
+                    val cursorKey = list.current?.key ?: if (mode == Mode.CONFLICT) "reserve$targetId" else null
+                    // 予約の種類や時刻を変えると予約が作り直されて行のキーが変わるので、新しくできた行にカーソルを移す
+                    val isReplaced = before != null && newRows.none { it.key == cursorKey }
+                    list.setRows(newRows, if (isReplaced) (newRows.map { it.key } - list.rows.map { it.key }).firstOrNull() else cursorKey)
                     render()
+                    if (before != null) showNewConflict(before, newReserves)
                 }
             } catch (e: Exception) {
                 worker.logError("load", e)
@@ -188,7 +195,7 @@ class ReserveListActivity : AppCompatActivity() {
         ))
         r!!
         when {
-            mode == Mode.LIST && typeOf(row) == ReserveType.SINGLE -> showMenu(null, listOf("修正" to { showReserveChange(r, null, run) }))
+            mode == Mode.LIST && r.ruleId == null && canChange(r, null) -> showMenu(null, listOf("修正" to { showReserveChange(r, null, run) }))
             mode == Mode.LIST -> showReserveEdit(r, rules[r.ruleId], run)
             mode == Mode.WEEKLY && r.isConflict -> startActivity(conflictIntent(this, r))
             mode == Mode.WEEKLY -> showMenu(null, listOf(skipItem(r, run)))
@@ -196,7 +203,7 @@ class ReserveListActivity : AppCompatActivity() {
                 val type = typeOf(row)
                 val rule = rules[r.ruleId]
                 showMenu("予約修正", listOfNotNull(
-                    ("修正" to { showReserveChange(r, rule, run) }).takeIf { type.canChange(rule) },
+                    ("修正" to { showReserveChange(r, rule, run) }).takeIf { canChange(r, rule) },
                     ("取り消し" to { confirmCancel(r.name) { update { Api.deleteReserve(r.id) } } }).takeUnless { r.isSkip || type == ReserveType.AUTO },
                     r.ruleId?.let { skipItem(r, run) },
                 ), message = reserveSummary(r, type))
@@ -220,10 +227,13 @@ class ReserveListActivity : AppCompatActivity() {
         showMenu("サブメニュー", items)
     }
 
-    private fun update(action: () -> Unit) = worker.update("予約を変更できません", {
-        action()
-        if (refusedProgramId != 0L) reserveRefused()
-    }, ::load)
+    private fun update(action: () -> Unit) {
+        val before = reserves
+        worker.updateReserves(this, "予約を変更できません", {
+            action()
+            if (refusedProgramId != 0L) reserveRefused()
+        }, { load(before) })
+    }
 
     /** 予約できなかった番組を予約し直す。チューナーが空くかはEPGStationが判断するので、断られた場合は次の変更で再び試す。workerで呼ぶ */
     private fun reserveRefused() {
@@ -387,7 +397,8 @@ class ReserveListActivity : AppCompatActivity() {
         /** [r]と時間帯が重なる予約を並べる */
         fun conflictIntent(context: Context, r: Reserve) = conflictIntent(context, r.startAt, r.endAt, r.id)
 
-        /** 予約できなかった[p]と時間帯が重なる予約を並べる */
-        fun conflictIntent(context: Context, p: Program) = conflictIntent(context, p.startAt, p.endAt, 0).putExtra(EXTRA_NAME, p.name).putExtra(EXTRA_PROGRAM_ID, p.id)
+        /** 断られた予約と時間帯が重なる予約を並べる */
+        fun conflictIntent(context: Context, e: RefusedReserveException) =
+            conflictIntent(context, e.startAt, e.endAt, 0).putExtra(EXTRA_NAME, e.name).putExtra(EXTRA_PROGRAM_ID, e.programId)
     }
 }
