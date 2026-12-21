@@ -33,6 +33,10 @@ class ViewingStore(context: Context) {
 
     fun saveCaptionsOn(on: Boolean) = prefs.edit().putBoolean("captions", on).apply()
 
+    fun zipCode() = prefs.getString("zip_code", null).orEmpty()
+
+    fun saveZipCode(zipCode: String) = prefs.edit().putString("zip_code", zipCode).apply()
+
     fun clockOn() = prefs.getBoolean("clock", false)
 
     fun saveClockOn(on: Boolean) = prefs.edit().putBoolean("clock", on).apply()

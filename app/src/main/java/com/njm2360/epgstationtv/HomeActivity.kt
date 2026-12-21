@@ -5,6 +5,7 @@ import android.content.pm.PackageInstaller
 import android.net.Uri
 import android.os.Bundle
 import android.provider.Settings
+import android.text.InputType
 import android.util.Log
 import android.view.Gravity
 import android.view.KeyEvent
@@ -117,17 +118,27 @@ class HomeActivity : AppCompatActivity() {
         val rows = listOf(
             SettingRow("更新の通知", { if (Updater.notifyOn(this)) "する" else "しない" }, listOf("する", "しない")) { Updater.setNotifyOn(this, it < 0) },
             SettingRow("時計表示", { if (store.clockOn()) "する" else "しない" }, listOf("する", "しない")) { store.saveClockOn(it < 0) },
+            SettingRow("郵便番号", { store.zipCode().ifEmpty { "未設定" } }),
             SettingRow("接続設定", { "" }),
         )
         refresh = showSettings("設定", null, rows) { i ->
             when (i) {
                 0 -> toggleNotify()
                 1 -> store.saveClockOn(!store.clockOn())
+                2 -> editZipCode(refresh)
                 else -> openConnectionSettings()
             }
             refresh()
             false
         }
+    }
+
+    /** 空にすると未設定に戻す */
+    private fun editZipCode(refresh: () -> Unit) = showInput("郵便番号（7桁の数字）", store.zipCode(), InputType.TYPE_CLASS_NUMBER) { input ->
+        val zipCode = input.replace("-", "").trim()
+        if (zipCode.isNotEmpty() && !Regex("[0-9]{7}").matches(zipCode)) return@showInput toast("郵便番号が正しくありません")
+        store.saveZipCode(zipCode)
+        refresh()
     }
 
     private fun openConnectionSettings() {

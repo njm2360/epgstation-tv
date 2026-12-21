@@ -18,6 +18,7 @@ import android.view.KeyEvent
 import android.view.View
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
+import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
@@ -35,6 +36,7 @@ import androidx.media3.exoplayer.source.MediaSource
 import androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy
 import androidx.media3.exoplayer.upstream.LoadErrorHandlingPolicy
 import java.util.concurrent.TimeUnit
+import kotlin.math.roundToInt
 
 /**
  * テレビの視聴画面
@@ -72,10 +74,19 @@ class LiveActivity : PlayerActivity() {
     /** 映らない理由。選局中と視聴中はnull */
     private var failure: String? = null
 
+    /** データ放送。dボタンを押してから選局するまで動かす。TSを読むスレッドからも読む */
+    @Volatile private var bml: BmlView? = null
+    private lateinit var receivingText: TextView
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         channelId = intent.getLongExtra(EXTRA_CHANNEL_ID, store.lastChannel())
         player.playWhenReady = true
+        receivingText = stateLabel(16f).apply {
+            text = "データ取得中"
+            visibility = View.GONE
+        }
+        root.addView(receivingText, FrameLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT, Gravity.BOTTOM or Gravity.END))
         player.addListener(object : Player.Listener {
             override fun onPlaybackStateChanged(state: Int) {
                 if (state != Player.STATE_ENDED) return
@@ -103,7 +114,11 @@ class LiveActivity : PlayerActivity() {
     private val http by lazy { Api.http.newBuilder().readTimeout(30, TimeUnit.SECONDS).build() }
 
     override fun mediaSourceFactory(): MediaSource.Factory = DefaultMediaSourceFactory(
-        LiveDataSource.Factory(OkHttpDataSource.Factory(http)) { uri -> worker.post { reconnect(uri) } },
+        LiveDataSource.Factory(
+            OkHttpDataSource.Factory(http),
+            onStreamsChanged = { uri -> worker.post { reconnect(uri) } },
+            onDataPacket = { packet -> bml?.feed(packet) },
+        ),
         BroadcastTsExtractorsFactory(recording = false),
     ).setLoadErrorHandlingPolicy(object : DefaultLoadErrorHandlingPolicy() {
         // 選局の失敗は、サーバーが十数秒待った後の結果なので再試行しない
@@ -118,6 +133,7 @@ class LiveActivity : PlayerActivity() {
         store.saveLastChannel(id)
         playing = false
         failure = null
+        closeBml()
         player.stop()
         playerView.setKeepContentOnPlayerReset(false)
         player.clearMediaItems()
@@ -168,7 +184,7 @@ class LiveActivity : PlayerActivity() {
         select(next.channelId, SELECT_DELAY_MS)
     }
 
-    override fun submenuItems() = listOf("番組内容" to detailAction()) + super.submenuItems() + listOf(
+    override fun submenuItems() = bmlItems() + listOf("番組内容" to detailAction()) + super.submenuItems() + listOf(
         "3桁入力選局" to if (columns.isEmpty()) null else ::showNumberInput,
         "枝番選局" to columns.firstOrNull { it.channelId == channelId }?.let { { showBranches(it.networkId) } },
     )
@@ -220,6 +236,90 @@ class LiveActivity : PlayerActivity() {
 
     /** 録画中の予約。開始時刻の新しい順 */
     private fun recordingReserves(now: Long) = reserveControl.reserves.filter { it.isRecordingAt(now) }.sortedByDescending { it.startAt }
+
+    // ----データ放送----
+
+    /** リモコンに無いdボタン・色ボタン・数字ボタンの代わり */
+    private fun bmlItems(): List<Pair<CharSequence, (() -> Unit)?>> {
+        val dButton = "dボタン" to if (playing) ::pressDButton else null
+        val view = bml?.takeIf { it.isShowing } ?: return listOf(dButton)
+        fun color(name: String, color: Int, key: Int) =
+            SpannableStringBuilder().append("■ ", ForegroundColorSpan(color), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE).append(name) to { view.press(key) }
+        return listOf(
+            dButton,
+            color("青", 0xFF0072D6.toInt(), BmlView.KEY_BLUE),
+            color("赤", 0xFFC90000.toInt(), BmlView.KEY_RED),
+            color("緑", 0xFF1B8700.toInt(), BmlView.KEY_GREEN),
+            color("黄", 0xFFE3B200.toInt(), BmlView.KEY_YELLOW),
+            "数字入力" to {
+                showInput("数字入力", "", InputType.TYPE_CLASS_NUMBER) { digits ->
+                    digits.filter { it in '0'..'9' }.forEach { view.press(BmlView.KEY_DIGIT_0 + (it - '0')) }
+                }
+            },
+        )
+    }
+
+    /** 画面を消した後も選局するまで動かし続けるので、次はすぐに出る */
+    private fun pressDButton() {
+        bml?.let { return it.press(BmlView.KEY_DATA) }
+        Log.i(TAG, "open data broadcasting")
+        receivingText.visibility = View.VISIBLE
+        bml = BmlView(this, store.zipCode(), bmlListener).also { root.addView(it, root.indexOfChild(playerView) + 1, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT)) }
+    }
+
+    private fun closeBml() {
+        val view = bml ?: return
+        bml = null
+        root.removeView(view)
+        view.destroy()
+        receivingText.visibility = View.GONE
+        bmlListener.onVideoRect(null)
+    }
+
+    private val bmlListener = object : BmlView.Listener {
+        /** 映像をデータ放送の画面の中の位置に置く */
+        override fun onVideoRect(rect: BmlView.VideoRect?) {
+            clock?.visibility = if (rect == null) View.VISIBLE else View.GONE
+            playerView.layoutParams = FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT).apply {
+                if (rect == null) return@apply
+                width = ((rect.right - rect.left) * root.width).roundToInt()
+                height = ((rect.bottom - rect.top) * root.height).roundToInt()
+                leftMargin = (rect.left * root.width).roundToInt()
+                topMargin = (rect.top * root.height).roundToInt()
+            }
+        }
+
+        override fun onReceiving(receiving: Boolean) {
+            receivingText.visibility = if (receiving) View.VISIBLE else View.GONE
+        }
+
+        override fun onInput(number: Boolean, value: String) =
+            showInput("文字入力", value, if (number) InputType.TYPE_CLASS_NUMBER else InputType.TYPE_CLASS_TEXT) { bml?.submitInput(it) }
+
+        override fun onError(message: String) = Toast.makeText(this@LiveActivity, message, Toast.LENGTH_LONG).show()
+
+        override fun onTune(networkId: Int, serviceId: Int) {
+            // MirakurunのサービスIDの付け方
+            val id = networkId * 100_000L + serviceId
+            if (columns.any { it.channelId == id }) select(id)
+        }
+
+        override fun onUnavailable() {
+            closeBml()
+            Toast.makeText(this@LiveActivity, "データ放送を表示できません", Toast.LENGTH_LONG).show()
+        }
+    }
+
+    /** データ放送の画面が出ている間に、データ放送に渡すキー */
+    private fun bmlKey(keyCode: Int) = when (keyCode) {
+        KeyEvent.KEYCODE_DPAD_UP -> BmlView.KEY_UP
+        KeyEvent.KEYCODE_DPAD_DOWN -> BmlView.KEY_DOWN
+        KeyEvent.KEYCODE_DPAD_LEFT -> BmlView.KEY_LEFT
+        KeyEvent.KEYCODE_DPAD_RIGHT -> BmlView.KEY_RIGHT
+        KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> BmlView.KEY_ENTER
+        KeyEvent.KEYCODE_BACK -> BmlView.KEY_BACK
+        else -> null
+    }
 
     // ----番組情報----
 
@@ -344,6 +444,12 @@ class LiveActivity : PlayerActivity() {
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         if (event.action != KeyEvent.ACTION_DOWN) return super.dispatchKeyEvent(event)
         if (!repeatThrottle.accept(event)) return true
+        bml?.takeIf { it.isShowing }?.let { view ->
+            bmlKey(event.keyCode)?.let { key ->
+                view.press(key)
+                return true
+            }
+        }
         when (event.keyCode) {
             KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_CHANNEL_UP -> selectNext(1)
             KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_CHANNEL_DOWN -> selectNext(-1)
@@ -364,6 +470,7 @@ class LiveActivity : PlayerActivity() {
     override fun onStop() {
         handler.removeCallbacks(refresh)
         handler.removeCallbacks(connect)
+        closeBml()
         player.stop()
         super.onStop()
     }

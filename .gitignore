@@ -6,3 +6,4 @@ local.properties
 .kotlin/
 *.jks
 *.keystore
+node_modules/

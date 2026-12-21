@@ -1,0 +1,12 @@
+{
+  "name": "epgstation-tv-bml",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "esbuild main.ts --bundle --minify --format=iife --target=es2022 --legal-comments=eof --outfile=../app/src/main/assets/bml/main.js"
+  },
+  "devDependencies": {
+    "esbuild": "^0.28.0",
+    "web-bml": "github:tsukumijima/web-bml#faf4d96"
+  }
+}

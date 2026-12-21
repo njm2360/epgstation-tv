@@ -44,9 +44,13 @@ abstract class PlayerActivity : AppCompatActivity() {
         private set
     protected lateinit var store: ViewingStore
         private set
+    protected lateinit var root: FrameLayout
+        private set
     protected val handler = Handler(Looper.getMainLooper())
     protected val isStarted get() = lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
     private var captionsOn = true
+    protected var clock: View? = null
+        private set
 
     /** 録画の再生画面では再生バー、テレビの視聴画面では番組情報 */
     protected lateinit var timeBar: View
@@ -57,9 +61,9 @@ abstract class PlayerActivity : AppCompatActivity() {
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         store = ViewingStore(this)
         playerView = PlayerView(this).apply { useController = false }
-        val root = FrameLayout(this)
+        root = FrameLayout(this)
         root.addView(playerView, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
-        if (store.clockOn()) root.addView(buildClock(), FrameLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT, Gravity.BOTTOM or Gravity.START))
+        if (store.clockOn()) clock = buildClock().also { root.addView(it, FrameLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT, Gravity.BOTTOM or Gravity.START)) }
         timeBar = buildTimeBar()
         root.addView(timeBar, FrameLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT, Gravity.TOP))
         setContentView(root)
@@ -162,7 +166,7 @@ abstract class PlayerActivity : AppCompatActivity() {
 
     protected open val submenuAdjust: AdjustRow? = null
 
-    protected open fun submenuItems(): List<Pair<String, (() -> Unit)?>> {
+    protected open fun submenuItems(): List<Pair<CharSequence, (() -> Unit)?>> {
         val audio = audioTracks()
         return listOf(
             "音声" to if (audio.size > 1) ({ showAudioChoices(audio) }) else null,

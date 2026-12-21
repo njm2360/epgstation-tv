@@ -336,7 +336,8 @@ fun Context.showInput(
         setPadding(dp(12), dp(10), dp(12), 0)
         addView(edit)
     }
-    val dialog = popup(title, body, 760, popupKeys(null))
+    // 数字は数桁しか入力しない
+    val dialog = popup(title, body, if (inputType == InputType.TYPE_CLASS_NUMBER) 280 else 760, popupKeys(null))
     edit.setOnEditorActionListener { _, actionId, _ ->
         if (actionId != EditorInfo.IME_ACTION_DONE) return@setOnEditorActionListener false
         dialog.dismiss()

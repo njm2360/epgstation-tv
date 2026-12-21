@@ -22,6 +22,8 @@ import java.util.concurrent.Semaphore
  * TsExtractorは最初に読んだPMTのESだけを扱い、以後の変更を無視する
  * 番組の変わり目で増えた副音声や字幕を再生するには、接続し直してPMTを読ませる必要がある
  *
+ * 映像と音声以外のパケットは[onDataPacket]に渡す。渡す配列は使い回すので、受け取る側でコピーする
+ *
  * 同じFactoryの接続は同時に1つにし、前の接続を閉じ終えてから次を開く
  * EPGStationは配信の開始と停止を1つずつ順に処理し、開始はチューナーが空くまで十数秒待つ
  * 次の接続が先に届くと、前の接続の停止が開始の後に回り、自分の使っていたチューナーが空かずに選局が失敗する
@@ -31,12 +33,17 @@ class LiveDataSource private constructor(
     private val upstream: DataSource,
     private val slot: Slot,
     private val onStreamsChanged: (Uri) -> Unit,
+    private val onDataPacket: (ByteArray) -> Unit,
 ) : DataSource by upstream {
 
-    class Factory(private val upstream: DataSource.Factory, private val onStreamsChanged: (Uri) -> Unit) : DataSource.Factory {
+    class Factory(
+        private val upstream: DataSource.Factory,
+        private val onStreamsChanged: (Uri) -> Unit,
+        private val onDataPacket: (ByteArray) -> Unit,
+    ) : DataSource.Factory {
         private val slot = Slot()
 
-        override fun createDataSource() = LiveDataSource(upstream.createDataSource(), slot, onStreamsChanged)
+        override fun createDataSource() = LiveDataSource(upstream.createDataSource(), slot, onStreamsChanged, onDataPacket)
     }
 
     /** 1つだけの接続の枠 */
@@ -76,7 +83,7 @@ class LiveDataSource private constructor(
     override fun open(dataSpec: DataSpec): Long {
         slot.acquire()
         holdsSlot = true
-        watcher = PmtWatcher {
+        watcher = PmtWatcher(onDataPacket) {
             watcher = null
             onStreamsChanged(dataSpec.uri)
         }
@@ -103,11 +110,12 @@ class LiveDataSource private constructor(
     override fun getResponseHeaders(): Map<String, List<String>> = upstream.responseHeaders
 
     /** TSはパケットの先頭から始まり、番組（サービス）は1つだけ入っている */
-    private class PmtWatcher(private val onChanged: () -> Unit) {
+    private class PmtWatcher(private val onDataPacket: (ByteArray) -> Unit, private val onChanged: () -> Unit) {
         private val packet = ByteArray(TsExtractor.TS_PACKET_SIZE)
         private var filled = 0
         private var pmtPid = -1
         private var streams: Set<Int>? = null
+        private var avPids = emptySet<Int>()
         private val pat = sectionReader(::readPat)
         private val pmt = sectionReader(::readPmt)
 
@@ -133,6 +141,8 @@ class LiveDataSource private constructor(
 
         private fun readPacket() {
             val pid = u16(packet, 1) and 0x1FFF
+            // PMTを読むまでは映像のPIDが分からない
+            if (pid == 0 || streams != null && pid !in avPids) onDataPacket(packet)
             val reader = when (pid) {
                 0 -> pat
                 pmtPid -> pmt
@@ -158,16 +168,19 @@ class LiveDataSource private constructor(
             // current_next_indicatorが0のPMTは、まだ有効でない次の構成
             if (section[0].toInt() != 0x02 || section[5].toInt() and 1 == 0) return
             val found = mutableSetOf<Int>()
+            val av = mutableSetOf<Int>()
             var i = 12 + (u16(section, 10) and 0x0FFF)
             while (i + 5 <= section.size) {
                 val type = section[i].toInt() and 0xFF
                 val length = u16(section, i + 3) and 0x0FFF
                 val descriptors = section.copyOfRange(i + 5, minOf(i + 5 + length, section.size))
                 if (BroadcastTsExtractorsFactory.isPlayed(type, descriptors)) found += type shl 16 or (u16(section, i + 1) and 0x1FFF)
+                if (type != 0x06 && BroadcastTsExtractorsFactory.isPlayed(type, descriptors)) av += u16(section, i + 1) and 0x1FFF
                 i += 5 + length
             }
             val before = streams
             streams = found
+            avPids = av
             if (before != null && before != found) onChanged()
         }
 
