@@ -136,6 +136,13 @@ class AdjustRow(val label: String, val value: () -> String, val canMove: (Int) -
     var refresh = {}
 }
 
+/** 縦並びのメニューの項目の帯。ポップアップの背景も明るいので枠線を付ける */
+private fun View.setMenuBar() {
+    background = context.cursorBackground(Color.WHITE)
+    foreground = context.rounded(Color.TRANSPARENT, 0, ROW_LINE_COLOR)
+    setPadding(context.dp(16), context.dp(6), context.dp(16), context.dp(6))
+}
+
 private fun Context.adjustView(row: AdjustRow) = LinearLayout(this).apply {
     fun cell(text: String) = label(17f).apply {
         this.text = text
@@ -146,8 +153,7 @@ private fun Context.adjustView(row: AdjustRow) = LinearLayout(this).apply {
     val value = cell("")
     val right = cell("▶")
     isFocusable = true
-    background = cursorBackground()
-    setPadding(dp(16), dp(8), dp(16), dp(8))
+    setMenuBar()
     addView(label(17f).apply { text = row.label }, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
     addView(left)
     addView(value, LinearLayout.LayoutParams(dp(64), WRAP_CONTENT))
@@ -169,7 +175,7 @@ private fun Context.adjustView(row: AdjustRow) = LinearLayout(this).apply {
 // 横並びの確認で、項目の上に出す内容の高さの上限。続きがあると分かるよう、行の途中で切れる値にする
 private const val MAX_CONTENT_DP = 296
 
-/** サブメニューと確認。[adjust]は項目の先頭に置き、最初のカーソルにする。[content]は項目の上に出す。[horizontal]は確認用の横並び。動作がnullの項目は選べない。横並びで[content]が長い場合は、[content]だけを上下キーでスクロールする。[loop]は縦並びの端で上下キーを押した場合に反対側の端へ移る */
+/** サブメニューと確認。[adjust]は項目の先頭に置き、最初のカーソルにする。[content]は項目の上に出す。[horizontal]は確認用の横並び。動作がnullの項目は選べない。横並びで[content]が長い場合は、[content]だけを上下キーでスクロールする。[loop]は縦並びの端で上下キーを押した場合に反対側の端へ移る。[itemGravity]は項目の文字の位置。縦並びでは[gapAfter]の位置の項目の下を広げ、続く項目と分ける */
 fun Context.showMenu(
     title: String?,
     items: List<Pair<CharSequence, (() -> Unit)?>>,
@@ -186,6 +192,8 @@ fun Context.showMenu(
     },
     adjust: AdjustRow? = null,
     loop: Boolean = false,
+    itemGravity: Int = Gravity.CENTER,
+    gapAfter: Int = -1,
 ) {
     val list = LinearLayout(this).apply {
         orientation = if (horizontal) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL
@@ -213,18 +221,18 @@ fun Context.showMenu(
     // 項目が画面の高さに収まらない場合は、カーソルに合わせてスクロールする
     val dialog = popup(title, ScrollView(this).apply { addView(body) }, widthDp, keys)
     val adjustView = adjust?.let { adjustView(it) }?.apply { setOnClickListener { dialog.dismiss() } }
-    adjustView?.let { list.addView(it, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT)) }
+    adjustView?.let { list.addView(it, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { bottomMargin = dp(3) }) }
     val views = items.map { (text, action) ->
         label(17f).apply {
             this.text = text
             maxLines = 1
             setSelectable(action != null)
-            background = cursorBackground(if (horizontal) 0xFFFFFFFF.toInt() else Color.TRANSPARENT)
-            setPadding(dp(16), dp(8), dp(16), dp(8))
+            gravity = itemGravity
             if (horizontal) {
-                gravity = Gravity.CENTER
+                background = cursorBackground(Color.WHITE)
+                setPadding(dp(16), dp(8), dp(16), dp(8))
                 minWidth = dp(140)
-            }
+            } else setMenuBar()
             if (action != null) setOnClickListener {
                 dialog.dismiss()
                 action()
@@ -240,9 +248,9 @@ fun Context.showMenu(
             }
         }
     }
-    views.forEach {
-        list.addView(it, if (horizontal) LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { setMargins(dp(12), 0, dp(12), 0) }
-        else LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+    views.forEachIndexed { i, view ->
+        list.addView(view, if (horizontal) LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { setMargins(dp(12), 0, dp(12), 0) }
+        else LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { bottomMargin = dp(if (i == gapAfter) 12 else 3) })
     }
     if (loop) list.setLoop()
     dialog.show()

@@ -370,7 +370,7 @@ class LiveActivity : PlayerActivity() {
             text.replace(tab, text.length, TextUtils.ellipsize(text.subSequence(tab, text.length), paint, dp(LIST_PROGRAM_DP).toFloat(), TextUtils.TruncateAt.END))
             // 視聴中の放送局は選局し直さない。選局に失敗して映っていない場合は、同じ放送局でも選局し直す
             text to { if (column.channelId != channelId || failure != null) select(column.channelId) }
-        }, focus = stations.indexOfFirst { it.channelId == channelId }.coerceAtLeast(0), widthDp = LIST_NAME_DP + LIST_PROGRAM_DP + 60, loop = true)
+        }, focus = stations.indexOfFirst { it.channelId == channelId }.coerceAtLeast(0), widthDp = LIST_NAME_DP + LIST_PROGRAM_DP + 60, loop = true, itemGravity = Gravity.START)
     }
 
     /** 視聴中の番組の番組内容を開く。視聴は続ける。番組情報が無い場合はnull */
