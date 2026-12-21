@@ -101,7 +101,7 @@ class RecordedListActivity : AppCompatActivity() {
     private lateinit var titleText: TextView
     private lateinit var remainingText: TextView
     private lateinit var tabBar: LinearLayout
-    private var keyGuideSelecting = false
+    private lateinit var keys: KeyGuide
     private val repeatThrottle = KeyRepeatThrottle()
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -124,7 +124,9 @@ class RecordedListActivity : AppCompatActivity() {
             // 続けて次の番組を再生した場合は、最後に再生した番組にカーソルを移す
             playing = false
             rebuild(cursorId = store.lastPlayed())
-            groupRuleId?.let { store.saveGroupCursor(it, group.current!!.shown.id) }
+            // 枠を開かずにまとめ番組を再生した場合も、枠を開いた時に最後に再生した番組にカーソルを置く
+            val r = if (groupRuleId != null) group.current!!.shown else recorded.firstOrNull { it.id == store.lastPlayed() }
+            r?.ruleId?.let { store.saveGroupCursor(it, r.id) }
         }
         load()
     }
@@ -187,8 +189,14 @@ class RecordedListActivity : AppCompatActivity() {
         when (event.keyCode) {
             KeyEvent.KEYCODE_DPAD_LEFT -> if (pane === main && tab > 0) selectTab(tab - 1)
             KeyEvent.KEYCODE_DPAD_RIGHT -> if (pane === main && tab < tabs.size - 1) selectTab(tab + 1)
-            KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE ->
-                pane.current?.let { if (selected.isEmpty()) open(it) else toggleSelection(it) }
+            KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> pane.current?.let {
+                when {
+                    selected.isNotEmpty() -> toggleSelection(it)
+                    !it.isGroup -> play(it.shown, fromStart = false)
+                    event.keyCode == KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> playGroup(it)
+                    else -> openGroup(it)
+                }
+            }
             KeyEvent.KEYCODE_MENU -> showSubmenu()
             else -> return super.dispatchKeyEvent(event)
         }
@@ -206,11 +214,7 @@ class RecordedListActivity : AppCompatActivity() {
         rebuild(mainCursorKey = null)
     }
 
-    private fun open(row: Row) {
-        if (!row.isGroup) {
-            play(row.shown, fromStart = false)
-            return
-        }
+    private fun openGroup(row: Row) {
         val ruleId = row.shown.ruleId ?: return
         val rows = groupRows(ruleId)
         val saved = rows.indexOfFirst { it.shown.id == store.groupCursor(ruleId) }
@@ -225,10 +229,17 @@ class RecordedListActivity : AppCompatActivity() {
         render()
     }
 
-    private fun play(r: Recorded, fromStart: Boolean) {
+    /** 未視聴の最初の番組から続けて再生する。すべて視聴済みの場合は先頭の番組から再生する */
+    private fun playGroup(row: Row) {
+        val playable = row.programs.filter { it.videoFileId != null }
+        val first = playable.firstOrNull { !store.isWatched(it.id) } ?: playable.firstOrNull() ?: return
+        play(first, fromStart = false, playable)
+    }
+
+    /** [series]は続けて再生する番組の並び */
+    private fun play(r: Recorded, fromStart: Boolean, series: List<Recorded> = if (groupRuleId == null) emptyList() else group.rows.map { it.shown }) {
         if (r.videoFileId == null) return
-        val nextIds = if (groupRuleId == null) emptyList() else group.rows.map { it.shown }
-            .dropWhile { it.id != r.id }.drop(1).filter { it.videoFileId != null }.map { it.id }
+        val nextIds = series.dropWhile { it.id != r.id }.drop(1).filter { it.videoFileId != null }.map { it.id }
         playing = true
         PlaybackActivity.start(this, r, fromStart, nextIds)
     }
@@ -345,19 +356,22 @@ class RecordedListActivity : AppCompatActivity() {
             addView(tabBar, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { bottomMargin = dp(6) })
             addView(lists, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
         }
-        root = screen(header(titleText, remainingText), content, keyGuide()).apply { clipChildren = false }
+        keys = KeyGuide(this, keyEntries())
+        root = screen(header(titleText, remainingText), content, keys).apply { clipChildren = false }
         setContentView(root)
         renderHeader()
         main.showMessage("読み込み中")
     }
 
-    private fun keyGuide() = if (selected.isEmpty()) keyGuide(
-        Key.OK to "再生", Key.REWIND to "前ページ", Key.FAST_FORWARD to "次ページ",
-        Key.MENU to "サブメニュー", Key.BACK to "戻る",
-    ) else keyGuide(
-        Key.OK to "選択/取消", Key.REWIND to "前ページ", Key.FAST_FORWARD to "次ページ",
-        Key.MENU to "サブメニュー", Key.BACK to "選択を取り消す",
-    )
+    /** 決定キーと再生キーの動作は、複数選択中とまとめ番組の行で変わる */
+    private fun keyEntries(): KeyEntries {
+        val paging = listOf(Key.REWIND to "前ページ", Key.FAST_FORWARD to "次ページ", Key.MENU to "サブメニュー")
+        return when {
+            selected.isNotEmpty() -> listOf(Key.OK to "選択/取消") + paging + (Key.BACK to "選択を取り消す")
+            active.current?.isGroup == true -> listOf(Key.OK to "一覧表示", Key.PLAY_PAUSE to "まとめ再生") + paging + (Key.BACK to "戻る")
+            else -> listOf(Key.OK to "再生") + paging + (Key.BACK to "戻る")
+        }
+    }
 
     private fun buildList() = PagedList(this, PAGE_SIZE, "録画がありません", ::buildRow, ::drawFocus, ::bindRow)
 
@@ -438,11 +452,7 @@ class RecordedListActivity : AppCompatActivity() {
 
     private fun render() {
         renderHeader()
-        if (keyGuideSelecting != selected.isNotEmpty()) {
-            keyGuideSelecting = selected.isNotEmpty()
-            root.removeViewAt(root.childCount - 1)
-            root.addView(keyGuide(), LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
-        }
+        keyEntries().let { if (it != keys.keys) keys.keys = it }
         main.render()
         groupShade.setOpen(groupRuleId != null)
         group.view.setOpen(groupRuleId != null, scaleFrom = POPUP_SCALE_FROM)
