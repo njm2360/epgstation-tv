@@ -408,6 +408,32 @@ class LiveActivity : PlayerActivity() {
     private fun confirmRecord(p: Program, record: () -> Unit) =
         showMenu("録画", listOf("はい" to record, "いいえ" to {}), message = TextUtils.concat("放送中の番組を録画しますか？\n", programName(p.name)))
 
+    // ----録画開始のお知らせ----
+
+    /** 知らせた予約の、予約IDと開始時刻。開始時刻が変わった予約は知らせ直す */
+    private val noticed = mutableSetOf<Pair<Int, Long>>()
+
+    override fun onTick() {
+        val now = System.currentTimeMillis()
+        // 重複している予約も、EPGStationは録画を試みて視聴のチューナーを使うことがあるので知らせる
+        val starting = reserveControl.reserves.filter {
+            !it.isSkip && !it.isOverlap && it.startAt in now..now + NOTICE_LEAD_MS && noticed.add(it.id to it.startAt)
+        }
+        if (starting.isEmpty()) return
+        val lines = mutableListOf<CharSequence>("まもなく録画が始まります")
+        starting.forEach { r ->
+            val station = columns.firstOrNull { it.channelId == r.channelId }?.name.orEmpty()
+            lines += TextUtils.concat("${formatTime(r.startAt)} $station ", programName(r.name))
+        }
+        // EPGStationのAPIではチューナーの空きが分からない。視聴中の局を録画する場合だけ、チューナーを共用するので切り替わらない
+        val networkId = columns.firstOrNull { it.channelId == channelId }?.networkId
+        val shared = columns.filter { it.networkId == networkId }.map { it.channelId }
+        if (reserveControl.reserves.none { it.channelId in shared && it.isRecordingAt(starting.first().startAt) }) {
+            lines += "チューナーが足りない場合は録画する放送局に切り替わります"
+        }
+        Toast.makeText(this, lines.reduce { text, line -> TextUtils.concat(text, "\n", line) }, Toast.LENGTH_LONG).show()
+    }
+
     // ----番組情報の表示とキー----
 
     /** 左に放送局のロゴとリモコンの数字ボタン、その下に3桁番号。右に番組名、その下に放送時間と録画中の印 */
@@ -520,6 +546,9 @@ class LiveActivity : PlayerActivity() {
 
         /** 視聴が切れた原因を録画とみなす、録画の開始時刻からの時間 */
         private const val RECORDING_START_MS = 60_000L
+
+        /** 録画の開始を知らせる時間。EPGStationが録画のためにチューナーを使い始める、開始時刻の15秒前より長くする */
+        private const val NOTICE_LEAD_MS = 30_000L
 
         /** 番組の延長や変更を反映する間隔 */
         private const val REFRESH_INTERVAL_MS = 5 * 60_000L
