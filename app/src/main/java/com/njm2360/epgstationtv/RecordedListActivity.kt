@@ -1,6 +1,7 @@
 package com.njm2360.epgstationtv
 
 import android.graphics.Bitmap
+import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
 import android.text.TextUtils
@@ -258,48 +259,27 @@ class RecordedListActivity : AppCompatActivity() {
         ))
     }
 
-    /** 複数の場合は番組の欄を空にする */
+    /** 複数の場合は番組の欄を出さない */
     private fun confirmDelete(programs: List<Recorded>) {
-        val r = programs.singleOrNull()
-        fun text(value: CharSequence?, sizeSp: Float = 20f) = label(sizeSp).apply {
-            text = value ?: ""
-            maxLines = 1
-            ellipsize = TextUtils.TruncateAt.END
-        }
-        fun box(vararg lines: View) = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            background = rounded(0xFFFFFFFF.toInt(), 2, ROW_LINE_COLOR)
-            setPadding(dp(14), dp(6), dp(14), dp(6))
-            lines.forEach { addView(it, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = dp(2) }) }
-        }
-        fun field(name: String, value: CharSequence?) = LinearLayout(this).apply {
-            addView(text(if (value == null) null else name, 18f), LinearLayout.LayoutParams(dp(100), WRAP_CONTENT))
-            addView(text(value))
-        }
-        val info = LinearLayout(this).apply {
-            addView(box(
-                field("録画日", r?.let { formatDateColored(it.startAt, "yyyy/MM/dd(E)") }),
-                field("チャンネル", r?.let { channelText(it) }),
-            ), LinearLayout.LayoutParams(0, WRAP_CONTENT, 3f).apply { rightMargin = dp(4) })
-            addView(box(field("開始時刻", r?.let { formatTime(it.startAt) })), LinearLayout.LayoutParams(0, MATCH_PARENT, 2f))
-        }
         val content = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(20), dp(12), dp(20), 0)
-            addView(box(text(r?.let { programName(it.name) })), LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { bottomMargin = dp(4) })
-            addView(info)
-            available?.let { bytes ->
-                addView(LinearLayout(this@RecordedListActivity).apply {
-                    gravity = Gravity.CENTER
-                    addView(text("消去後のディスクの空き時間"))
-                    addView(box(text(formatRecordable(bytes + programs.sumOf { it.videoSize }))), LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { leftMargin = dp(20) })
-                }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = dp(10) })
-            }
-            addView(label(20f).apply {
-                text = (if (r == null) "${programs.size}個の番組が選択されています。\n" else "") + "消去してもよろしいですか？"
-                gravity = Gravity.CENTER
-                setLineSpacing(0f, 1.2f)
-            }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { setMargins(0, dp(12), 0, dp(4)) })
+            setPadding(dp(20), dp(14), dp(20), dp(4))
+        }
+        fun add(view: TextView, topDp: Int) =
+            content.addView(view, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = dp(topDp) })
+        val r = programs.singleOrNull()
+        if (r != null) {
+            add(label(16f).apply { text = TextUtils.concat(formatDateColored(r.startAt), " ${formatTime(r.startAt)}  ${channelText(r)}") }, 0)
+            add(label(20f).apply {
+                text = programName(r.name)
+                typeface = Typeface.DEFAULT_BOLD
+                maxLines = 2
+                ellipsize = TextUtils.TruncateAt.END
+            }, 6)
+        }
+        add(label(17f).apply { text = if (r == null) "${programs.size}個の番組を消去しますか？" else "消去してもよろしいですか？" }, if (r == null) 0 else 18)
+        available?.let { bytes ->
+            add(label(16f, BAND_COLOR).apply { text = "消去後の空き時間 ${formatRecordable(bytes + programs.sumOf { it.videoSize })}" }, 6)
         }
         showMenu("番組消去", listOf("消去" to { delete(programs) }, "キャンセル" to {}), focus = 1, horizontal = true, widthDp = 560, content = content)
     }
