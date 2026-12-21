@@ -209,7 +209,7 @@ object Api {
         return (0 until records.length()).map { parseRecorded(records.getJSONObject(it)) }
     }
 
-    fun isRecording(recordedId: Int) = JSONObject(get("/recorded/$recordedId?isHalfWidth=true")).getBoolean("isRecording")
+    fun recorded(id: Int) = parseRecorded(JSONObject(get("/recorded/$id?isHalfWidth=true")))
 
     /** ミリ秒。録画中のファイルは今までに録画した長さ */
     fun videoDuration(videoFileId: Int) = (JSONObject(get("/videos/$videoFileId/duration")).getDouble("duration") * 1000).toLong()

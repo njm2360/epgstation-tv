@@ -5,12 +5,14 @@ import android.content.Intent
 import android.content.res.ColorStateList
 import android.os.Bundle
 import android.os.SystemClock
+import android.text.TextUtils
 import android.util.Log
 import android.view.Gravity
 import android.view.KeyEvent
 import android.view.View
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
+import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.TextView
@@ -41,6 +43,10 @@ class PlaybackActivity : PlayerActivity() {
     private var ended = false
     private var started = false
 
+    /** まとめ番組の中から再生した場合に、続けて再生する番組のID。再生する順 */
+    private var nextIds = emptyList<Int>()
+    private var next: Recorded? = null
+
     /** 正は早送り、負は早戻しの段。0は通常再生 */
     private var trickLevel = 0
     private var stepAt = 0L
@@ -62,12 +68,18 @@ class PlaybackActivity : PlayerActivity() {
     private lateinit var startText: TextView
     private lateinit var endText: TextView
     private lateinit var progress: ProgressBar
+    private lateinit var nextBanner: View
+    private lateinit var nextTitle: TextView
 
     override fun onCreate(savedInstanceState: Bundle?) {
         recordedId = intent.getIntExtra(EXTRA_RECORDED_ID, 0)
         videoId = intent.getIntExtra(EXTRA_VIDEO_ID, 0)
         recording = intent.getBooleanExtra(EXTRA_RECORDING, false)
+        nextIds = intent.getIntArrayExtra(EXTRA_NEXT_IDS)!!.toList()
         super.onCreate(savedInstanceState)
+        store.saveLastPlayed(recordedId)
+        nextBanner = buildNextBanner()
+        addContentView(nextBanner, FrameLayout.LayoutParams(dp(640), dp(30), Gravity.BOTTOM or Gravity.END))
         titleText.text = programName(intent.getStringExtra(EXTRA_NAME).orEmpty())
         player.addListener(object : Player.Listener {
             override fun onPlaybackStateChanged(state: Int) {
@@ -77,13 +89,7 @@ class PlaybackActivity : PlayerActivity() {
                     started = true
                     showTimeBar()
                 }
-                if (state == Player.STATE_ENDED) {
-                    Log.i(TAG, "ended")
-                    ended = true
-                    store.clearPosition(recordedId)
-                    store.setWatched(recordedId)
-                    finish()
-                }
+                if (state == Player.STATE_ENDED) end()
             }
 
             override fun onRenderedFirstFrame() {
@@ -108,6 +114,37 @@ class PlaybackActivity : PlayerActivity() {
         player.prepare()
         player.playWhenReady = true
         showTimeBar()
+        loadNext()
+    }
+
+    private fun loadNext() {
+        val id = nextIds.firstOrNull() ?: return
+        worker.execute {
+            try {
+                val recorded = Api.recorded(id)
+                worker.post {
+                    next = recorded
+                    nextTitle.text = programName(recorded.name)
+                }
+            } catch (e: Exception) {
+                worker.logWarning("next", e)
+            }
+        }
+    }
+
+    /** 最後まで再生したことにして閉じる。次の番組がある場合は続けて再生する */
+    private fun end() {
+        if (ended) return
+        Log.i(TAG, "ended next=${next?.id}")
+        ended = true
+        store.clearPosition(recordedId)
+        store.setWatched(recordedId)
+        next?.let {
+            // この画面のonDestroyは次の画面が再生を始めた後になるので、デコーダを先に解放する
+            player.stop()
+            start(this, it, fromStart = false, nextIds.drop(1))
+        }
+        finish()
     }
 
     // OkHttpを使う理由とRangeの区切り方はChunkedRangeDataSourceを参照
@@ -134,7 +171,8 @@ class PlaybackActivity : PlayerActivity() {
             KeyEvent.KEYCODE_MEDIA_REWIND -> setTrickLevel(if (trickLevel < 0) maxOf(trickLevel - 1, -RATES.size) else -1)
             KeyEvent.KEYCODE_DPAD_RIGHT -> seekBy(30_000)
             KeyEvent.KEYCODE_DPAD_LEFT -> seekBy(-10_000)
-            KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN -> toggleTimeBar()
+            KeyEvent.KEYCODE_DPAD_UP -> toggleTimeBar()
+            KeyEvent.KEYCODE_DPAD_DOWN -> if (nextBanner.visibility == View.VISIBLE) end() else toggleTimeBar()
             KeyEvent.KEYCODE_MENU -> showSubmenu()
             else -> return super.dispatchKeyEvent(event)
         }
@@ -163,7 +201,7 @@ class PlaybackActivity : PlayerActivity() {
         val hasLength = recordedMs != C.TIME_UNSET
         worker.execute {
             try {
-                val stillRecording = Api.isRecording(recordedId)
+                val stillRecording = Api.recorded(recordedId).isRecording
                 if (!hasLength || !stillRecording) {
                     val length = Api.videoDuration(videoId)
                     val now = SystemClock.elapsedRealtime()
@@ -275,6 +313,21 @@ class PlaybackActivity : PlayerActivity() {
         }
     }
 
+    /** 次の番組名と、すぐに再生するキー。字幕と重ならないように、左下の時計と同じ高さにして右下の角に付ける */
+    private fun buildNextBanner() = LinearLayout(this).apply {
+        fun text(sizeSp: Float) = label(sizeSp, 0xFFE6E6E6.toInt()).apply {
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
+        }
+        gravity = Gravity.CENTER_VERTICAL
+        setBackgroundColor(0xCC000000.toInt())
+        setPadding(dp(12), 0, dp(12), 0)
+        visibility = View.GONE
+        nextTitle = text(17f)
+        addView(nextTitle, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+        addView(text(15f).apply { text = "▼ で次を再生" }, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { leftMargin = dp(16) })
+    }
+
     /** 最初のSTATE_READYまでと、一時停止中・早送り/早戻し中・エラー後は消さない */
     override fun isTimeBarPinned() = !started || player.playerError != null || !player.playWhenReady || trickLevel != 0
 
@@ -290,6 +343,8 @@ class PlaybackActivity : PlayerActivity() {
     }
 
     override fun onTick() {
+        val nearEnd = !recording && seekLimit() - player.currentPosition <= NEXT_BANNER_MS
+        nextBanner.visibility = if (next != null && nearEnd) View.VISIBLE else View.GONE
         // シークを繰り返さない段の早送りと、等速より速い再生は、最新の位置に追いついたら等速の通常再生に戻す
         if (recording && trickLevel > 0 && !isStepping() && player.currentPosition >= seekLimit()) setTrickLevel(0)
         if (recording && trickLevel == 0 && speed > NORMAL_SPEED && player.currentPosition >= seekLimit()) setSpeed(NORMAL_SPEED)
@@ -321,7 +376,11 @@ class PlaybackActivity : PlayerActivity() {
         private const val EXTRA_NAME = "name"
         private const val EXTRA_FROM_START = "from_start"
         private const val EXTRA_RECORDING = "recording"
+        private const val EXTRA_NEXT_IDS = "next_ids"
         private const val WATCHED_MS = 30_000L
+
+        /** 終わりのこの時間だけ次の番組名を出す */
+        private const val NEXT_BANNER_MS = 30_000L
 
         private const val NORMAL_SPEED = 1f
 
@@ -337,13 +396,15 @@ class PlaybackActivity : PlayerActivity() {
         private const val POLL_INTERVAL_MS = 5_000L
         private const val LATEST_MARGIN_MS = 5_000L
 
-        fun start(activity: Activity, recorded: Recorded, fromStart: Boolean) =
+        /** [nextIds]は続けて再生する番組のID */
+        fun start(activity: Activity, recorded: Recorded, fromStart: Boolean, nextIds: List<Int>) =
             start(activity, Intent(activity, PlaybackActivity::class.java)
                 .putExtra(EXTRA_RECORDED_ID, recorded.id)
                 .putExtra(EXTRA_VIDEO_ID, recorded.videoFileId)
                 .putExtra(EXTRA_NAME, recorded.name)
                 .putExtra(EXTRA_FROM_START, fromStart)
-                .putExtra(EXTRA_RECORDING, recorded.isRecording))
+                .putExtra(EXTRA_RECORDING, recorded.isRecording)
+                .putExtra(EXTRA_NEXT_IDS, nextIds.toIntArray()))
 
         private fun formatDuration(ms: Long): String {
             val s = ms / 1000

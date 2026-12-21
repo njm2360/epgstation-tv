@@ -88,6 +88,9 @@ class RecordedListActivity : AppCompatActivity() {
     private var groupRuleId: Int? = null
     private val selected = mutableSetOf<Int>()
 
+    /** 再生画面を開いてから戻るまでtrue */
+    private var playing = false
+
     private lateinit var main: PagedList<Row, RowViews>
 
     /** まとめ番組の枠 */
@@ -117,6 +120,12 @@ class RecordedListActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
+        if (playing) {
+            // 続けて次の番組を再生した場合は、最後に再生した番組にカーソルを移す
+            playing = false
+            rebuild(cursorId = store.lastPlayed())
+            groupRuleId?.let { store.saveGroupCursor(it, group.current!!.shown.id) }
+        }
         load()
     }
 
@@ -161,7 +170,8 @@ class RecordedListActivity : AppCompatActivity() {
         main.setRows(rows, rows.firstOrNull { row -> row.programs.any { it.id == cursorId } }?.key ?: mainCursorKey)
         groupRuleId?.let { ruleId ->
             val rows = groupRows(ruleId)
-            if (rows.isEmpty()) groupRuleId = null else group.setRows(rows)
+            if (rows.isEmpty()) groupRuleId = null
+            else group.setRows(rows, rows.firstOrNull { it.shown.id == cursorId }?.key ?: group.current?.key)
         }
         render()
     }
@@ -217,8 +227,10 @@ class RecordedListActivity : AppCompatActivity() {
 
     private fun play(r: Recorded, fromStart: Boolean) {
         if (r.videoFileId == null) return
-        store.saveLastPlayed(r.id)
-        PlaybackActivity.start(this, r, fromStart)
+        val nextIds = if (groupRuleId == null) emptyList() else group.rows.map { it.shown }
+            .dropWhile { it.id != r.id }.drop(1).filter { it.videoFileId != null }.map { it.id }
+        playing = true
+        PlaybackActivity.start(this, r, fromStart, nextIds)
     }
 
     private fun toggleSelection(row: Row) {
