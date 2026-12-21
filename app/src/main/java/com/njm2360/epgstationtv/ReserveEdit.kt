@@ -2,7 +2,6 @@ package com.njm2360.epgstationtv
 
 import android.content.Context
 import android.text.TextUtils
-import android.util.Log
 import java.util.Calendar
 
 // EPGStationのルールの曜日（timesのweek）。日〜土が0x01〜0x40
@@ -138,7 +137,6 @@ fun addRepeatRule(channelId: Long, name: String, startAt: Long, endAt: Long, wee
     val rangeHours = ((endAt - floorHour(startAt) + EpgGridView.HOUR - 1) / EpgGridView.HOUR).toInt().coerceIn(1, 23)
     val keyword = weeklyKeyword(name)
     val ruleId = Api.addRule(channelId, keyword, week, startHour, rangeHours)
-    Log.i("ReserveEdit", "added rule=$ruleId keyword=$keyword week=$week start=$startHour range=$rangeHours")
     // EPGStationはPOST /rulesの応答後にルールの予約を作る。重複を知らせるため予約ができるまで待つ
     for (i in 1..RULE_WAIT_TRIES) {
         if (Api.reserves().any { it.ruleId == ruleId }) break

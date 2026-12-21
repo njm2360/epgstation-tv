@@ -10,7 +10,6 @@ import android.text.Spanned
 import android.text.TextUtils
 import android.text.style.ForegroundColorSpan
 import android.text.style.ImageSpan
-import android.util.Log
 import android.view.Gravity
 import android.view.KeyEvent
 import android.view.View
@@ -141,7 +140,7 @@ class EpgActivity : AppCompatActivity() {
                 }
                 loadLogos(newColumns)
             } catch (e: Exception) {
-                Log.e(TAG, "load failed", e)
+                worker.logError("load", e)
                 worker.post { infoText.text = "番組表を取得できません" }
             }
         }
@@ -169,7 +168,7 @@ class EpgActivity : AppCompatActivity() {
                 if (conflict != null) showConflict(conflict)
             }
         } catch (e: Exception) {
-            Log.e(TAG, "reserves failed", e)
+            worker.logError("reserves", e)
         }
     }
 
@@ -192,9 +191,7 @@ class EpgActivity : AppCompatActivity() {
         update("予約できません") {
             try {
                 if (week == 0) Api.addReserve(p.id) else addRepeatRule(channelId, p.name, p.startAt, p.endAt, week)
-                Log.i(TAG, "reserved program=${p.id} week=$week")
             } catch (e: ReserveConflictException) {
-                Log.i(TAG, "reserve conflict program=${p.id}")
                 worker.post { showRejectedConflict(p) }
             }
         }
@@ -209,10 +206,7 @@ class EpgActivity : AppCompatActivity() {
     }
 
     private fun editReserve(r: Reserve) = showReserveEdit(r, rules[r.ruleId]) { action ->
-        update("予約を変更できません") {
-            action()
-            Log.i(TAG, "edited reserve=${r.id}")
-        }
+        update("予約を変更できません", action)
     }
 
     private fun showConflict(r: Reserve) {

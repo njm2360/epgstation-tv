@@ -73,6 +73,7 @@ class PlaybackActivity : PlayerActivity() {
             override fun onPlaybackStateChanged(state: Int) {
                 // 映像が出る前に消えないように、最初のSTATE_READYから5秒表示する
                 if (state == Player.STATE_READY && !started) {
+                    Log.i(TAG, "ready")
                     started = true
                     showTimeBar()
                 }
@@ -94,7 +95,7 @@ class PlaybackActivity : PlayerActivity() {
             }
 
             override fun onPlayerError(error: PlaybackException) {
-                Log.e(TAG, "player error", error)
+                Log.e(TAG, "player error ${error.errorCodeName}: ${error.cause}", error)
                 stateMark.visibility = View.GONE
                 errorText.visibility = View.VISIBLE
                 showTimeBar()
@@ -126,6 +127,7 @@ class PlaybackActivity : PlayerActivity() {
             KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE ->
                 if (trickLevel != 0) setTrickLevel(0) else {
                     player.playWhenReady = !player.playWhenReady
+                    Log.i(TAG, if (player.playWhenReady) "resume" else "pause")
                     showTimeBar()
                 }
             KeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> setTrickLevel(if (trickLevel > 0) minOf(trickLevel + 1, RATES.size) else 1)
@@ -173,7 +175,7 @@ class PlaybackActivity : PlayerActivity() {
                     }
                 }
             } catch (e: Exception) {
-                Log.w(TAG, "poll failed: ${e.message}")
+                worker.logWarning("poll", e)
             }
             worker.post {
                 handler.removeCallbacks(pollRecording)
@@ -343,7 +345,7 @@ class PlaybackActivity : PlayerActivity() {
                 .putExtra(EXTRA_FROM_START, fromStart)
                 .putExtra(EXTRA_RECORDING, recorded.isRecording))
 
-        fun formatDuration(ms: Long): String {
+        private fun formatDuration(ms: Long): String {
             val s = ms / 1000
             return "%d:%02d:%02d".format(s / 3600, s / 60 % 60, s % 60)
         }

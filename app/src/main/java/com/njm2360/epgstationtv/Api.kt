@@ -18,6 +18,7 @@ import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
+import okhttp3.ResponseBody
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -98,6 +99,10 @@ class Rule(
 
 class ReserveConflictException : IOException("reserve conflict")
 
+/** 成功以外の応答。EPGStationは失敗の理由を[body]に入れる */
+class HttpException(request: Request, code: Int, val body: String) :
+    IOException("${request.method} ${request.url} HTTP $code ${body.take(500)}")
+
 /** 呼び出し元のスレッドで通信する。メインスレッドから呼ばないこと。API仕様はEPGStationの/api/docs（OpenAPI）にある */
 object Api {
     private lateinit var prefs: SharedPreferences
@@ -133,10 +138,7 @@ object Api {
 
     /** PEMかDERを取得して保存する */
     fun importCa(url: String) {
-        val bytes = http.newCall(Request.Builder().url(url.trim()).build()).execute().use {
-            if (!it.isSuccessful) throw IOException("HTTP ${it.code}")
-            it.body.bytes()
-        }
+        val bytes = call(Request.Builder().url(url.trim()).build()) { it.bytes() }
         val ca = CertificateFactory.getInstance("X.509").generateCertificate(bytes.inputStream())
         prefs.edit().putString(KEY_CA, Base64.encodeToString(ca.encoded, Base64.NO_WRAP)).apply()
         apply()
@@ -169,6 +171,7 @@ object Api {
         return factory.trustManagers.filterIsInstance<X509TrustManager>().first()
     }
 
+    private const val TAG = "Api"
     private const val KEY_SERVER = "server_url"
     private const val KEY_CA = "ca"
 
@@ -229,15 +232,16 @@ object Api {
     fun storageAvailableOrNull(): Long? = try {
         storageAvailable()
     } catch (e: Exception) {
-        Log.w("Storage", "storages failed: ${e.message}")
+        Log.w(TAG, "storages failed: $e")
         null
     }
 
-    fun deleteRecorded(id: Int) = send(Request.Builder().url("$base/recorded/$id").delete().build())
+    fun deleteRecorded(id: Int) {
+        change("DELETE", "/recorded/$id")
+    }
 
     fun setProtected(id: Int, protect: Boolean) {
-        val path = if (protect) "protect" else "unprotect"
-        send(Request.Builder().url("$base/recorded/$id/$path").put(ByteArray(0).toRequestBody()).build())
+        change("PUT", "/recorded/$id/${if (protect) "protect" else "unprotect"}")
     }
 
     /** 地上波の番組表。[all]がfalseの場合は1局1列（[Column.isMain]）。3桁番号順。EPGStationは番組の無いサービスを返さない */
@@ -272,20 +276,22 @@ object Api {
 
     /** チューナーが空いていない番組は[ReserveConflictException]。EPGStationは500で応答し、本文のerrorsに理由を入れる */
     fun addReserve(programId: Long) {
-        val body = JSONObject().put("programId", programId).put("allowEndLack", false).toString()
-        val request = Request.Builder().url("$base/reserves").post(body.toRequestBody("application/json".toMediaType())).build()
-        http.newCall(request).execute().use {
-            if (it.isSuccessful) return
-            if ("ReservationManageModelAddReserveConflict" in it.body.string()) throw ReserveConflictException()
-            throw IOException("HTTP ${it.code}")
+        try {
+            change("POST", "/reserves", JSONObject().put("programId", programId).put("allowEndLack", false))
+        } catch (e: HttpException) {
+            throw if ("ReservationManageModelAddReserveConflict" in e.body) ReserveConflictException() else e
         }
     }
 
     /** 手動の予約は削除、ルール予約は除外になる */
-    fun deleteReserve(id: Int) = send(Request.Builder().url("$base/reserves/$id").delete().build())
+    fun deleteReserve(id: Int) {
+        change("DELETE", "/reserves/$id")
+    }
 
     /** 除外を解除する */
-    fun unskipReserve(id: Int) = send(Request.Builder().url("$base/reserves/$id/skip").delete().build())
+    fun unskipReserve(id: Int) {
+        change("DELETE", "/reserves/$id/skip")
+    }
 
     /** 条件は[addRepeatRule]で決める */
     fun addRule(channelId: Long, keyword: String, week: Int, startHour: Int, rangeHours: Int): Int {
@@ -297,23 +303,20 @@ object Api {
             .put("isTimeSpecification", false)
             .put("searchOption", search)
             .put("reserveOption", JSONObject().put("enable", true).put("allowEndLack", false).put("avoidDuplicate", false))
-            .toString()
-        val request = Request.Builder().url("$base/rules").post(body.toRequestBody("application/json".toMediaType())).build()
-        return http.newCall(request).execute().use {
-            if (!it.isSuccessful) throw IOException("HTTP ${it.code}")
-            JSONObject(it.body.string()).getInt("ruleId")
-        }
+        return JSONObject(change("POST", "/rules", body)).getInt("ruleId")
     }
 
     /** 無効にしたルールの予約はEPGStationが消す。取り消しに削除を使うと録画済み番組のruleIdが消え、まとめ番組がばらける */
-    fun disableRule(id: Int) = send(Request.Builder().url("$base/rules/$id/disable").put(ByteArray(0).toRequestBody()).build())
+    fun disableRule(id: Int) {
+        change("PUT", "/rules/$id/disable")
+    }
 
     /** PUTはルール全体を置き換えるので、取得したルールの曜日だけ変えて送る */
     fun setRuleWeek(id: Int, week: Int) {
         val rule = JSONObject(get("/rules/$id"))
         val times = rule.getJSONObject("searchOption").getJSONArray("times")
         for (i in 0 until times.length()) times.getJSONObject(i).put("week", week)
-        send(Request.Builder().url("$base/rules/$id").put(rule.toString().toRequestBody("application/json".toMediaType())).build())
+        change("PUT", "/rules/$id", rule)
     }
 
     fun rules(): List<Rule> {
@@ -327,17 +330,28 @@ object Api {
         return if (records.length() > 0) parseRecorded(records.getJSONObject(0)) else null
     }
 
-    private fun send(request: Request) {
-        http.newCall(request).execute().use { if (!it.isSuccessful) throw IOException("HTTP ${it.code}") }
+    /** サーバーの状態を変える要求。失敗した場合も含めて、対象と結果をログに残す。戻り値は応答の本文 */
+    private fun change(method: String, path: String, json: JSONObject? = null): String {
+        val body = json?.toString()?.toRequestBody("application/json".toMediaType()) ?: ByteArray(0).toRequestBody()
+        val summary = "$method $path ${json ?: ""}"
+        try {
+            val response = call(Request.Builder().url(base + path).method(method, body).build()) { it.string() }
+            Log.i(TAG, "$summary -> $response")
+            return response
+        } catch (e: IOException) {
+            Log.w(TAG, "$summary failed: $e")
+            throw e
+        }
+    }
+
+    private fun <T> call(request: Request, read: (ResponseBody) -> T): T = http.newCall(request).execute().use {
+        if (!it.isSuccessful) throw HttpException(request, it.code, it.body.string())
+        read(it.body)
     }
 
     /** 幅が[targetWidth]px以上を保つ範囲で縮小する */
     fun thumbnail(thumbnailId: Int, targetWidth: Int): Bitmap? {
-        val request = Request.Builder().url("$base/thumbnails/$thumbnailId").build()
-        val bytes = http.newCall(request).execute().use {
-            if (!it.isSuccessful) throw IOException("HTTP ${it.code}")
-            it.body.bytes()
-        }
+        val bytes = get("/thumbnails/$thumbnailId") { it.bytes() }
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
         var sample = 1
@@ -346,11 +360,7 @@ object Api {
     }
 
     private fun logo(channelId: Long): Bitmap? {
-        val request = Request.Builder().url("$base/channels/$channelId/logo").build()
-        val bytes = http.newCall(request).execute().use {
-            if (!it.isSuccessful) throw IOException("HTTP ${it.code}")
-            it.body.bytes()
-        }
+        val bytes = get("/channels/$channelId/logo") { it.bytes() }
         return BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
     }
 
@@ -359,18 +369,16 @@ object Api {
         try {
             logo(column.channelId)?.let { column.channelId to it }
         } catch (e: Exception) {
-            Log.w("Logo", "${column.channelId}: ${e.message}")
+            // 画面を閉じて中断した場合は、残りの放送局も取得できない
+            if (Thread.currentThread().isInterrupted) throw e
+            Log.w(TAG, "logo ${column.channelId} failed: $e")
             null
         }
     }.toMap()
 
-    private fun get(path: String): String {
-        val request = Request.Builder().url(base + path).build()
-        return http.newCall(request).execute().use {
-            if (!it.isSuccessful) throw IOException("HTTP ${it.code}")
-            it.body.string()
-        }
-    }
+    private fun get(path: String) = get(path) { it.string() }
+
+    private fun <T> get(path: String, read: (ResponseBody) -> T) = call(Request.Builder().url(base + path).build(), read)
 
     private fun parseRecorded(o: JSONObject): Recorded {
         val thumbnails = o.optJSONArray("thumbnails")

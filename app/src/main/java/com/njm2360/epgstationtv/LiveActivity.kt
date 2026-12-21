@@ -77,7 +77,9 @@ class LiveActivity : PlayerActivity() {
         player.playWhenReady = true
         player.addListener(object : Player.Listener {
             override fun onPlaybackStateChanged(state: Int) {
-                if (state == Player.STATE_ENDED) onDisconnected("視聴できません")
+                if (state != Player.STATE_ENDED) return
+                Log.w(TAG, "stream ended")
+                onDisconnected("視聴できません")
             }
 
             override fun onRenderedFirstFrame() {
@@ -88,8 +90,8 @@ class LiveActivity : PlayerActivity() {
             }
 
             override fun onPlayerError(error: PlaybackException) {
-                Log.w(TAG, "player error", error)
                 val body = (error.cause as? HttpDataSource.InvalidResponseCodeException)?.responseBody?.decodeToString().orEmpty()
+                Log.w(TAG, "player error ${error.errorCodeName}: ${error.cause} $body")
                 // EPGStationは500で応答し、本文にMirakurunのエラーを入れる
                 onDisconnected(if ("Tuner Resource Unavailable" in body) NO_TUNER else "視聴できません")
             }
@@ -131,7 +133,7 @@ class LiveActivity : PlayerActivity() {
             val url = try {
                 Api.liveUrl(id)
             } catch (e: Exception) {
-                Log.e(TAG, "live url failed", e)
+                worker.logWarning("live url", e)
                 null
             }
             worker.post {
@@ -190,7 +192,7 @@ class LiveActivity : PlayerActivity() {
             val list = try {
                 Api.reserves()
             } catch (e: Exception) {
-                Log.e(TAG, "reserves failed", e)
+                worker.logWarning("reserves", e)
                 null
             }
             worker.post {
@@ -208,7 +210,8 @@ class LiveActivity : PlayerActivity() {
     }
 
     private fun fail(reason: String) {
-        Log.w(TAG, "failed channel=$channelId $reason")
+        // チューナー不足はサーバーの正常な応答
+        Log.println(if (reason == NO_TUNER) Log.WARN else Log.ERROR, TAG, "failed channel=$channelId $reason")
         failure = reason
         showTimeBar()
         if (reason == NO_TUNER) showPrograms()
@@ -241,7 +244,7 @@ class LiveActivity : PlayerActivity() {
                 scheduleWorker.post { logos = newLogos }
             }
         } catch (e: Exception) {
-            Log.e(TAG, "schedule failed", e)
+            scheduleWorker.logWarning("schedule", e)
             scheduleWorker.post { if (channelId == 0L) fail("番組情報を取得できません") }
         }
     }

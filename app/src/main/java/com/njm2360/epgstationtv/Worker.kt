@@ -38,12 +38,26 @@ class Worker(private val activity: AppCompatActivity, private val tag: String) {
         handler.post { if (!activity.isFinishing && !activity.isDestroyed) block() }
     }
 
+    /** 利用者の操作か画面の表示の失敗 */
+    fun logError(what: String, e: Exception) {
+        // Log.eはUnknownHostExceptionのスタックトレースを出さないので、例外をメッセージにも入れる
+        if (!isClosed) Log.e(tag, "$what failed: $e", e)
+    }
+
+    /** 補助的な取得の失敗、自動で再試行する処理の失敗、呼び出し元が続けてエラーを記録する失敗 */
+    fun logWarning(what: String, e: Exception) {
+        if (!isClosed) Log.w(tag, "$what failed: $e")
+    }
+
+    /** 画面を閉じると実行中の通信は例外で中断する。中断は失敗として記録しない */
+    private val isClosed get() = executor.isShutdown
+
     /** [action]の後、同じスレッドで[reload]する。[action]が失敗した場合は[errorText]を表示 */
     fun update(errorText: String, action: () -> Unit, reload: () -> Unit) = execute {
         try {
             action()
         } catch (e: Exception) {
-            Log.e(tag, "update failed", e)
+            logError("update", e)
             post { Toast.makeText(activity, errorText, Toast.LENGTH_LONG).show() }
         }
         reload()

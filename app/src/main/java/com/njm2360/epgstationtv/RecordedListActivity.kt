@@ -4,7 +4,6 @@ import android.graphics.Bitmap
 import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
 import android.text.TextUtils
-import android.util.Log
 import android.util.LruCache
 import android.view.Gravity
 import android.view.KeyEvent
@@ -133,7 +132,7 @@ class RecordedListActivity : AppCompatActivity() {
                     rebuild(cursorId = store.lastPlayed().takeIf { main.rows.isEmpty() })
                 }
             } catch (e: Exception) {
-                Log.e(TAG, "load failed", e)
+                worker.logError("load", e)
                 worker.post { main.showMessage("録画一覧を取得できません") }
             }
         }
@@ -307,16 +306,12 @@ class RecordedListActivity : AppCompatActivity() {
     private fun delete(programs: List<Recorded>) {
         selected.clear()
         update("消去できません") {
-            programs.forEach {
-                Api.deleteRecorded(it.id)
-                Log.i(TAG, "deleted recorded=${it.id}")
-            }
+            programs.forEach { Api.deleteRecorded(it.id) }
         }
     }
 
     private fun setProtected(r: Recorded, protect: Boolean) = update("プロテクトを変更できません") {
         Api.setProtected(r.id, protect)
-        Log.i(TAG, "protect recorded=${r.id} $protect")
     }
 
     private fun update(errorText: String, action: () -> Unit) = worker.update(errorText, action, ::load)
@@ -493,7 +488,7 @@ class RecordedListActivity : AppCompatActivity() {
             val bitmap = try {
                 Api.thumbnail(thumbnailId, dp(130))
             } catch (e: Exception) {
-                Log.w(TAG, "thumbnail $thumbnailId: ${e.message}")
+                thumbnailWorker.logWarning("thumbnail $thumbnailId", e)
                 null
             }
             thumbnailWorker.post {

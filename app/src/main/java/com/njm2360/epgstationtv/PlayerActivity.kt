@@ -7,6 +7,7 @@ import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.text.TextUtils
 import android.util.Log
 import android.view.Gravity
@@ -20,6 +21,7 @@ import androidx.annotation.OptIn
 import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.Lifecycle
 import androidx.media3.common.C
+import androidx.media3.common.Player
 import androidx.media3.common.TrackSelectionOverride
 import androidx.media3.common.Tracks
 import androidx.media3.common.util.UnstableApi
@@ -62,6 +64,7 @@ abstract class PlayerActivity : AppCompatActivity() {
 
         // 放送のMPEG-2はインターレースで、ハードウェアデコーダがインターレース解除する
         player = ExoPlayer.Builder(this).setMediaSourceFactory(mediaSourceFactory()).build()
+        player.addListener(StallLogger())
         playerView.player = player
         setCaptionsOn(store.captionsOn())
     }
@@ -173,6 +176,7 @@ abstract class PlayerActivity : AppCompatActivity() {
         val choices = listOf(true to "入", false to "切")
         showMenu("字幕", choices.map { (on, text) ->
             text to {
+                Log.i(tag, "captions $on")
                 setCaptionsOn(on)
                 store.saveCaptionsOn(on)
             }
@@ -181,9 +185,39 @@ abstract class PlayerActivity : AppCompatActivity() {
 
     /** 字幕のトラックは選んだまま、表示だけを切り替える */
     private fun setCaptionsOn(on: Boolean) {
-        Log.i(tag, "captions $on")
         captionsOn = on
         playerView.subtitleView?.visibility = if (on) View.VISIBLE else View.INVISIBLE
+    }
+
+    /** 再生中に読み込みが追いつかずに止まったことと、止まっていた時間を記録する。選局・シークの読み込み待ちと、音声トラックの切り替えで起きる短い停止は記録しない */
+    private inner class StallLogger : Player.Listener {
+        private var ready = false
+        private var stalledAt = 0L
+        private val logStall = Runnable { Log.w(tag, "stalled") }
+
+        /** シークでは、シークによる状態の変化より先に呼ばれる */
+        override fun onPositionDiscontinuity(oldPosition: Player.PositionInfo, newPosition: Player.PositionInfo, reason: Int) {
+            ready = false
+            reset()
+        }
+
+        private fun reset() {
+            handler.removeCallbacks(logStall)
+            stalledAt = 0
+        }
+
+        override fun onPlaybackStateChanged(state: Int) {
+            if (state == Player.STATE_BUFFERING && ready) {
+                stalledAt = SystemClock.elapsedRealtime()
+                handler.postDelayed(logStall, STALL_MS)
+            }
+            if (state == Player.STATE_READY && stalledAt != 0L) {
+                val stalledMs = SystemClock.elapsedRealtime() - stalledAt
+                if (stalledMs >= STALL_MS) Log.i(tag, "resumed after ${stalledMs}ms")
+            }
+            ready = state == Player.STATE_READY
+            if (state != Player.STATE_BUFFERING) reset()
+        }
     }
 
     // ----画面の出入り----
@@ -210,6 +244,7 @@ abstract class PlayerActivity : AppCompatActivity() {
     }
 
     companion object {
+        private const val STALL_MS = 500L
         private const val TIME_BAR_MS = 5_000L
         private const val TIME_BAR_CLOSE_MS = 250L
         private const val TIME_BAR_SLIDE_DP = 40

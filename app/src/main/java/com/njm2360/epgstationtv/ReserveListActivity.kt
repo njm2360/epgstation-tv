@@ -5,7 +5,6 @@ import android.content.Intent
 import android.graphics.Color
 import android.os.Bundle
 import android.text.TextUtils
-import android.util.Log
 import android.view.Gravity
 import android.view.KeyEvent
 import android.view.View
@@ -109,7 +108,7 @@ class ReserveListActivity : AppCompatActivity() {
                     render()
                 }
             } catch (e: Exception) {
-                Log.e(TAG, "load failed", e)
+                worker.logError("load", e)
                 worker.post { list.showMessage("予約一覧を取得できません") }
             }
         }
@@ -169,7 +168,7 @@ class ReserveListActivity : AppCompatActivity() {
     private fun select(row: Row) {
         val rule = row.repeatRule
         val r = row.reserve
-        val run = { action: () -> Unit -> update(row.key, action) }
+        val run = ::update
         if (rule != null) return showMenu(null, listOf(
             "修正" to { showReserveChange(r, rule, run) },
             "毎週一覧" to { startActivity(screenIntent(this, Mode.WEEKLY, rule.id)) },
@@ -185,7 +184,7 @@ class ReserveListActivity : AppCompatActivity() {
                 val rule = rules[r.ruleId]
                 showMenu("予約修正", listOfNotNull(
                     ("修正" to { showReserveChange(r, rule, run) }).takeIf { type.canChange(rule) },
-                    ("取り消し" to { confirmCancel(r.name) { update("reserve=${r.id}") { Api.deleteReserve(r.id) } } }).takeUnless { r.isSkip },
+                    ("取り消し" to { confirmCancel(r.name) { update { Api.deleteReserve(r.id) } } }).takeUnless { r.isSkip },
                     r.ruleId?.let { skipItem(r) },
                 ), message = reserveSummary(r, type))
             }
@@ -193,8 +192,8 @@ class ReserveListActivity : AppCompatActivity() {
     }
 
     private fun skipItem(r: Reserve) =
-        if (r.isSkip) "予約実行入" to { update("reserve=${r.id}") { Api.unskipReserve(r.id) } }
-        else "予約実行切" to { update("reserve=${r.id}") { Api.deleteReserve(r.id) } }
+        if (r.isSkip) "予約実行入" to { update { Api.unskipReserve(r.id) } }
+        else "予約実行切" to { update { Api.deleteReserve(r.id) } }
 
     private fun showSubmenu(row: Row) {
         val r = row.reserve
@@ -204,16 +203,15 @@ class ReserveListActivity : AppCompatActivity() {
         }
         if (r?.ruleId != null) items += skipItem(r)
         items += "予約取り消し" to {
-            val cancel = if (r == null) "rule=${row.repeatRule!!.id}" to { Api.disableRule(row.repeatRule.id) }
-            else "reserve=${r.id}" to { cancelReserve(r, typeOf(row)) }
-            confirmCancel(row.name) { update(cancel.first, cancel.second) }
+            confirmCancel(row.name) {
+                update { if (r == null) Api.disableRule(row.repeatRule!!.id) else cancelReserve(r, typeOf(row)) }
+            }
         }
         showMenu("サブメニュー", items)
     }
 
-    private fun update(target: String, action: () -> Unit) = worker.update("予約を変更できません", {
+    private fun update(action: () -> Unit) = worker.update("予約を変更できません", {
         action()
-        Log.i(TAG, "edited $target")
         if (refusedProgramId != 0L) reserveRefused()
     }, ::load)
 
@@ -221,13 +219,12 @@ class ReserveListActivity : AppCompatActivity() {
     private fun reserveRefused() {
         val text = try {
             Api.addReserve(refusedProgramId)
-            Log.i(TAG, "reserved refused program=$refusedProgramId")
             refusedProgramId = 0L
             "「${intent.getStringExtra(EXTRA_NAME)}」を予約しました"
         } catch (e: ReserveConflictException) {
             return
         } catch (e: Exception) {
-            Log.e(TAG, "reserve refused program failed", e)
+            worker.logError("retry reserve", e)
             "予約できません"
         }
         worker.post { Toast.makeText(this, text, Toast.LENGTH_LONG).show() }

@@ -23,7 +23,7 @@ class HomeActivity : AppCompatActivity() {
     )
     private var cursor = 2
     private val tiles = mutableListOf<TextView>()
-    private val worker = Worker(this, "Settings")
+    private val worker = Worker(this, TAG)
     private val repeatThrottle = KeyRepeatThrottle()
     private var waitingRelease: Release? = null
     private val store by lazy { ViewingStore(this) }
@@ -49,7 +49,7 @@ class HomeActivity : AppCompatActivity() {
         val release = try {
             Updater.newerRelease()
         } catch (e: Exception) {
-            Log.w("Update", "check failed: ${e.message}")
+            Log.w("Update", "check failed: $e")
             null
         } ?: return@execute
         Log.i("Update", "found ${release.version}")
@@ -79,12 +79,13 @@ class HomeActivity : AppCompatActivity() {
         worker.execute {
             try {
                 Updater.install(this, release) { status, message ->
-                    Log.i("Update", "install status=$status $message")
                     // 確認画面で取り消した場合は知らせない
-                    if (status != PackageInstaller.STATUS_SUCCESS && status != PackageInstaller.STATUS_FAILURE_ABORTED) toast("更新できません")
+                    val failed = status != PackageInstaller.STATUS_SUCCESS && status != PackageInstaller.STATUS_FAILURE_ABORTED
+                    Log.println(if (failed) Log.ERROR else Log.INFO, "Update", "install status=$status $message")
+                    if (failed) toast("更新できません")
                 }
             } catch (e: Exception) {
-                Log.e("Update", "install failed", e)
+                Log.e("Update", "install failed: $e", e)
                 worker.post { toast("更新できません") }
             }
         }
@@ -145,6 +146,7 @@ class HomeActivity : AppCompatActivity() {
         val url = Api.normalizeServerUrl(input) ?: return@showInput toast("URLが正しくありません")
         val save = {
             Api.setServerUrl(url)
+            Log.i(TAG, "server url=$url")
             refresh()
         }
         when (Api.serverUrl) {
@@ -162,6 +164,7 @@ class HomeActivity : AppCompatActivity() {
     private fun confirmRemoveCa(refresh: () -> Unit) = showMenu("CA証明書", listOf(
         "削除" to {
             Api.removeCa()
+            Log.i(TAG, "ca removed")
             refresh()
             toast("CA証明書を削除しました")
         },
@@ -172,9 +175,10 @@ class HomeActivity : AppCompatActivity() {
         worker.execute {
             val ok = try {
                 Api.importCa(url)
+                Log.i(TAG, "ca imported")
                 true
             } catch (e: Exception) {
-                Log.e("Settings", "import ca failed", e)
+                worker.logError("import ca", e)
                 false
             }
             worker.post {
@@ -188,4 +192,8 @@ class HomeActivity : AppCompatActivity() {
 
     // インストールの結果は画面を閉じた後にも届くので、アプリのContextで出す
     private fun toast(text: String) = Toast.makeText(applicationContext, text, Toast.LENGTH_LONG).show()
+
+    private companion object {
+        const val TAG = "Settings"
+    }
 }
