@@ -62,12 +62,15 @@ class RecordedListActivity : AppCompatActivity() {
     private val thumbnails = LruCache<Int, Bitmap>(64)
     private val loadingThumbnails = mutableSetOf<Int>()
 
-    private val tabs: List<Pair<String, (Recorded) -> Boolean>> by lazy {
+    /** 名前と、古い順の録画からタブに並べる番組を選ぶ関数 */
+    private val tabs: List<Pair<String, (List<Recorded>) -> List<Recorded>>> by lazy {
+        fun only(match: (Recorded) -> Boolean) = { list: List<Recorded> -> list.filter(match) }
         // ARIBのgenre1
-        fun genre(vararg values: Int) = { r: Recorded -> r.genre1 in values.toList() }
+        fun genre(value: Int) = only { it.genre1 == value }
         listOf(
-            "すべて" to { _: Recorded -> true },
-            "未視聴" to { r: Recorded -> !store.isWatched(r.id) },
+            "すべて" to { it },
+            LATEST_TAB to { it.takeLast(LATEST_COUNT).reversed() },
+            "未視聴" to only { !store.isWatched(it.id) },
             "ドラマ" to genre(3),
             "アニメ/特撮" to genre(7),
             "バラエティー" to genre(5),
@@ -85,6 +88,10 @@ class RecordedListActivity : AppCompatActivity() {
     private var available: Long? = null
     private var tab = 0
     private var grouped = true
+
+    /** 最新録画番組のタブは常に1番組1行で並べる */
+    private val isGrouped get() = grouped && tabs[tab].first != LATEST_TAB
+    private val tabPrograms get() = tabs[tab].second(recorded)
     private var groupRuleId: Int? = null
     private val selected = mutableSetOf<Int>()
 
@@ -154,9 +161,9 @@ class RecordedListActivity : AppCompatActivity() {
 
     /** [cursorId]の番組を含む行がある場合は、[mainCursorKey]より優先してカーソルを置く。まとめ番組の枠の番組が無くなった場合は枠を閉じる */
     private fun rebuild(mainCursorKey: String? = main.current?.key, cursorId: Int? = null) {
-        val programs = recorded.filter(tabs[tab].second)
+        val programs = tabPrograms
         selected.retainAll(recorded.map { it.id }.toSet())
-        val rows = if (!grouped) {
+        val rows = if (!isGrouped) {
             programs.map { Row(listOf(it), false) }
         } else {
             val byRule = programs.filter { it.ruleId != null }.groupBy { it.ruleId }
@@ -179,7 +186,7 @@ class RecordedListActivity : AppCompatActivity() {
     }
 
     private fun groupRows(ruleId: Int) =
-        recorded.filter(tabs[tab].second).filter { it.ruleId == ruleId }.map { Row(listOf(it), false) }
+        tabPrograms.filter { it.ruleId == ruleId }.map { Row(listOf(it), false) }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         if (event.action != KeyEvent.ACTION_DOWN) return super.dispatchKeyEvent(event)
@@ -274,7 +281,7 @@ class RecordedListActivity : AppCompatActivity() {
             (if (grouped) "全番組表示へ" else "まとめ表示へ") to {
                 grouped = !grouped
                 rebuild(mainCursorKey = if (row.isGroup) null else row.key)
-            }.enabledIf(!selecting && groupRuleId == null),
+            }.enabledIf(!selecting && groupRuleId == null && tabs[tab].first != LATEST_TAB),
             if (selecting) "選択を取り消す" to {
                 selected.clear()
                 render()
@@ -434,19 +441,19 @@ class RecordedListActivity : AppCompatActivity() {
 
     /** 読み込み前から同じ形で出す */
     private fun renderHeader() {
-        titleText.text = if (grouped) "録画一覧（まとめ表示）" else "録画一覧（全番組表示）"
+        titleText.text = if (isGrouped) "録画一覧（まとめ表示）" else "録画一覧（全番組表示）"
         for (i in 0 until tabBar.childCount) {
             val view = tabBar.getChildAt(i) as TextView
             val selected = i == tab
             view.text = if (selected) "‹ ${tabs[i].first} ›" else tabs[i].first
-            view.textSize = if (selected) 21f else 16f
+            view.textSize = if (selected) 21f else 15f
             view.background = if (selected) rounded(0xFFFFFFFF.toInt(), 6, ROW_LINE_COLOR)
             else GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(0xFFEEEFF1.toInt(), 0xFFC4C8CC.toInt())).apply {
                 cornerRadius = dp(4).toFloat()
                 setStroke(dp(1), ROW_LINE_COLOR)
             }
             // 最長の「ドキュメンタリー」を選んでもタブが画面幅に収まる余白
-            view.setPadding(dp(if (selected) 12 else 10), dp(if (selected) 9 else 5), dp(if (selected) 12 else 10), dp(if (selected) 9 else 5))
+            view.setPadding(dp(if (selected) 10 else 5), dp(if (selected) 9 else 5), dp(if (selected) 10 else 5), dp(if (selected) 9 else 5))
         }
     }
 
@@ -513,6 +520,10 @@ class RecordedListActivity : AppCompatActivity() {
     companion object {
         private const val TAG = "RecordedList"
         private const val PAGE_SIZE = 8
+        private const val LATEST_TAB = "最新録画番組"
+
+        /** 最新録画番組のタブに並べる番組数 */
+        private const val LATEST_COUNT = 24
 
         /** カーソルの無い行の高さ。カーソルの行は2行分 */
         private const val ROW_HEIGHT_DP = 37
