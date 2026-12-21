@@ -272,7 +272,6 @@ class RecordedListActivity : AppCompatActivity() {
         fun (() -> Unit).enabledIf(enabled: Boolean) = if (enabled) this else null
         showMenu("サブメニュー", listOf(
             "先頭から再生" to { play(r, fromStart = true) }.enabledIf(single),
-            "つづきから再生" to { play(r, fromStart = false) }.enabledIf(single),
             "番組消去" to { confirmDelete(deleteTargets, isPartial = !selecting && deleteTargets.size < row.programs.size) }.enabledIf(deleteTargets.isNotEmpty()),
             "番組内容" to { showRecordedDescription(r, channels[r.channelId]) }.enabledIf(single),
             (if (r.isProtected) "プロテクト解除" else "プロテクト設定") to { setProtected(r, !r.isProtected) }.enabledIf(single),
