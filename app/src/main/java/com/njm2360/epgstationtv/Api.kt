@@ -63,12 +63,14 @@ data class Column(val channelId: Long, val networkId: Int, val name: String, val
     fun programAt(time: Long) = programs.firstOrNull { time in it.startAt until it.endAt }
 }
 
+/** [isConflictRecording]は、[isConflict]の予約がチューナーの空いている間に録画されているか */
 class Reserve(
     val id: Int,
     val programId: Long?,
     val ruleId: Int?,
     val isSkip: Boolean,
     val isConflict: Boolean,
+    val isConflictRecording: Boolean,
     val isOverlap: Boolean,
     val channelId: Long,
     val startAt: Long,
@@ -78,11 +80,17 @@ class Reserve(
     val extended: String,
 ) {
     /** 録画がチューナーを使っているか。EPGStationは開始時刻の15秒前からチューナーを使う */
-    fun isRecordingAt(time: Long) = !isSkip && !isOverlap && !isConflict && time in startAt - RECORDING_LEAD_MS until endAt
+    fun isRecordingAt(time: Long) = !isSkip && !isOverlap && (!isConflict || isConflictRecording) && time in startAt - RECORDING_LEAD_MS until endAt
+
+    /** 録画が終わった予約はEPGStationが消す。番組が無くなるなどして録画されなかった予約は残る */
+    fun isMissedAt(time: Long) = !isSkip && time > endAt + MISSED_AFTER_MS
 
     private companion object {
         /** 15秒に、サーバーとの時計のずれの分を足す */
         const val RECORDING_LEAD_MS = 20_000L
+
+        /** EPGStationは10分ごとに番組情報を予約に反映するので、延長された番組は録画中でも終了時刻を過ぎる */
+        const val MISSED_AFTER_MS = 15 * 60_000L
     }
 }
 
@@ -263,13 +271,20 @@ object Api {
 
     fun reserves(): List<Reserve> {
         val reserves = JSONObject(get("/reserves?type=all&isHalfWidth=true&limit=10000")).getJSONArray("reserves")
-        return (0 until reserves.length()).map { parseReserve(reserves.getJSONObject(it)) }
+        val list = (0 until reserves.length()).map { reserves.getJSONObject(it) }
+        // 予約の一覧では、重複した予約が録画されているか分からない
+        val now = System.currentTimeMillis()
+        val recording = if (list.any { it.getBoolean("isConflict") && now in it.getLong("startAt") until it.getLong("endAt") }) recordedList("/recording") else emptyList()
+        return list.map { parseReserve(it, recording) }
     }
+
+    // チューナーが足りない場合、録画中の番組の末尾と次の番組の冒頭のどちらかが欠ける。末尾が欠ける方にする
+    private const val ALLOW_END_LACK = true
 
     /** チューナーが空いていない番組は[ReserveConflictException]。EPGStationは500で応答し、本文のerrorsに理由を入れる */
     fun addReserve(programId: Long) {
         try {
-            change("POST", "/reserves", JSONObject().put("programId", programId).put("allowEndLack", false))
+            change("POST", "/reserves", JSONObject().put("programId", programId).put("allowEndLack", ALLOW_END_LACK))
         } catch (e: HttpException) {
             throw if ("ReservationManageModelAddReserveConflict" in e.body) ReserveConflictException() else e
         }
@@ -296,7 +311,7 @@ object Api {
         val body = JSONObject()
             .put("isTimeSpecification", false)
             .put("searchOption", search)
-            .put("reserveOption", JSONObject().put("enable", true).put("allowEndLack", false).put("avoidDuplicate", false))
+            .put("reserveOption", JSONObject().put("enable", true).put("allowEndLack", ALLOW_END_LACK).put("avoidDuplicate", false))
         return JSONObject(change("POST", "/rules", body)).getInt("ruleId")
     }
 
@@ -415,12 +430,14 @@ object Api {
         audioComponentType = o.intOrNull("audioComponentType"),
     )
 
-    private fun parseReserve(o: JSONObject) = Reserve(
+    private fun parseReserve(o: JSONObject, recording: List<Recorded>) = Reserve(
         id = o.getInt("id"),
         programId = if (o.isNull("programId")) null else o.getLong("programId"),
         ruleId = o.intOrNull("ruleId"),
         isSkip = o.getBoolean("isSkip"),
         isConflict = o.getBoolean("isConflict"),
+        isConflictRecording = o.getBoolean("isConflict") &&
+            recording.any { it.channelId == o.getLong("channelId") && it.startAt < o.getLong("endAt") && it.endAt > o.getLong("startAt") },
         isOverlap = o.getBoolean("isOverlap"),
         channelId = o.getLong("channelId"),
         startAt = o.getLong("startAt"),

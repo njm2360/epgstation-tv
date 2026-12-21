@@ -350,9 +350,11 @@ class ReserveListActivity : AppCompatActivity() {
         val type = typeOf(row)
         setMark(views.repeatMark, type.mark, MARK_BLUE)
         val r = row.reserve
+        val now = System.currentTimeMillis()
         when {
             r == null -> setMark(views.statusMark, "番組\nなし", MARK_GREY)
-            r.isRecordingAt(System.currentTimeMillis()) -> setMark(views.statusMark, "●", Color.TRANSPARENT, MARK_RED)
+            r.isMissedAt(now) -> setMark(views.statusMark, "未実行", MARK_GREY)
+            r.isRecordingAt(now) -> setMark(views.statusMark, "●", Color.TRANSPARENT, MARK_RED)
             r.isSkip -> setMark(views.statusMark, "実行切", MARK_GREY)
             row.isConflict -> setMark(views.statusMark, "重複", MARK_RED)
             isTimeChanged(r) -> setMark(views.statusMark, "変更\n可", MARK_BLUE)

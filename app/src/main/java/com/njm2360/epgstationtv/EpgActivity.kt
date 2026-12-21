@@ -143,7 +143,7 @@ class EpgActivity : AppCompatActivity() {
     }
 
     private fun showReserves() {
-        grid.reserves = reserveControl.byProgram
+        grid.reserveColors = reserveControl.byProgram.mapValues { reserveControl.markColor(it.value) }
     }
 
     /** workerで呼ぶ */

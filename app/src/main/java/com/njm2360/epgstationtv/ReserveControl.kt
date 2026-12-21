@@ -33,6 +33,16 @@ class ReserveControl(
         refreshDetail?.invoke()
     }
 
+    /** 番組表の予約マークの色。緑はおまかせ予約 */
+    fun markColor(r: Reserve): Int {
+        val isAuto = ReserveType.of(r, rules[r.ruleId]) == ReserveType.AUTO
+        return when {
+            r.isSkip || isAuto && r.isConflict -> MARK_GREY
+            isAuto -> MARK_GREEN
+            else -> MARK_RED
+        }
+    }
+
     /** [before]は予約を変える前の一覧で、ある場合は新たに重複になった予約を知らせる。[worker]で呼ぶ */
     fun load(before: List<Reserve>? = null) {
         try {

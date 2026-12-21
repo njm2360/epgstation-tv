@@ -47,8 +47,8 @@ class EpgGridView(context: Context) : FrameLayout(context) {
             hidden = value.map { hiddenPrograms(it.programs) }
         }
 
-    /** キーは番組ID */
-    var reserves = emptyMap<Long, Reserve>()
+    /** 予約のある番組のマークの色。キーは番組ID */
+    var reserveColors = emptyMap<Long, Int>()
         set(value) {
             field = value
             synchronized(layouts) {
@@ -490,10 +490,10 @@ class EpgGridView(context: Context) : FrameLayout(context) {
         val width = (columnWidth - minuteWidth - 2 * padding).toInt()
         val maxHeight = minOf((p.endAt - p.startAt) * hourHeight / HOUR, height - headerHeight)
         val text = SpannableStringBuilder()
-        reserves[p.id]?.let { r ->
+        reserveColors[p.id]?.let { color ->
             val start = text.length
             text.append("予")
-            text.setSpan(BackgroundColorSpan(reserveMarkColor(r)), start, text.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            text.setSpan(BackgroundColorSpan(color), start, text.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
             text.setSpan(ForegroundColorSpan(Color.WHITE), start, text.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
         }
         text.append(programName(p.name))
@@ -550,12 +550,6 @@ class EpgGridView(context: Context) : FrameLayout(context) {
             3 to (0xFFD9AE7E.toInt() to 0xFFF6EBDD.toInt()),
             7 to (0xFF86BDE8.toInt() to 0xFFE3F0FA.toInt()),
         )
-
-        fun reserveMarkColor(r: Reserve) = when {
-            r.isSkip || r.isConflict -> MARK_GREY
-            r.ruleId != null -> MARK_GREEN
-            else -> MARK_RED
-        }
 
         /** 終了が[time]より後の最初の番組。programsは重ならず開始時刻順の前提 */
         fun firstEndingAfter(programs: List<Program>, time: Long): Int {
