@@ -166,7 +166,10 @@ private fun Context.adjustView(row: AdjustRow) = LinearLayout(this).apply {
     }
 }
 
-/** サブメニューと確認。[adjust]は項目の先頭に置き、最初のカーソルにする。[content]は項目の上に出す。[horizontal]は確認用の横並び。動作がnullの項目は選べない。[loop]は縦並びの端で上下キーを押した場合に反対側の端へ移る */
+// 横並びの確認で、項目の上に出す内容の高さの上限。続きがあると分かるよう、行の途中で切れる値にする
+private const val MAX_CONTENT_DP = 296
+
+/** サブメニューと確認。[adjust]は項目の先頭に置き、最初のカーソルにする。[content]は項目の上に出す。[horizontal]は確認用の横並び。動作がnullの項目は選べない。横並びで[content]が長い場合は、[content]だけを上下キーでスクロールする。[loop]は縦並びの端で上下キーを押した場合に反対側の端へ移る */
 fun Context.showMenu(
     title: String?,
     items: List<Pair<CharSequence, (() -> Unit)?>>,
@@ -189,14 +192,26 @@ fun Context.showMenu(
         gravity = Gravity.CENTER_HORIZONTAL
         setPadding(dp(12), dp(10), dp(12), 0)
     }
+    val contentScroll = content?.takeIf {
+        it.measure(View.MeasureSpec.makeMeasureSpec(dp(widthDp), View.MeasureSpec.EXACTLY), View.MeasureSpec.UNSPECIFIED)
+        horizontal && it.measuredHeight > dp(MAX_CONTENT_DP)
+    }?.let {
+        ScrollView(this).apply {
+            isFocusable = false
+            addView(it)
+        }
+    }
     val body = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL
-        content?.let { addView(it) }
+        if (contentScroll != null) addView(contentScroll, LinearLayout.LayoutParams(MATCH_PARENT, dp(MAX_CONTENT_DP)))
+        else content?.let { addView(it) }
         addView(list)
     }
     val select = if (items.count { it.second != null } + (if (adjust != null) 1 else 0) < 2) null else if (horizontal) Key.LEFT_RIGHT else Key.UP_DOWN
+    val keys = popupKeys(select).toMutableList()
+    if (contentScroll != null) keys.add(0, Key.UP_DOWN to "スクロール")
     // 項目が画面の高さに収まらない場合は、カーソルに合わせてスクロールする
-    val dialog = popup(title, ScrollView(this).apply { addView(body) }, widthDp, popupKeys(select))
+    val dialog = popup(title, ScrollView(this).apply { addView(body) }, widthDp, keys)
     val adjustView = adjust?.let { adjustView(it) }?.apply { setOnClickListener { dialog.dismiss() } }
     adjustView?.let { list.addView(it, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT)) }
     val views = items.map { (text, action) ->
@@ -213,6 +228,15 @@ fun Context.showMenu(
             if (action != null) setOnClickListener {
                 dialog.dismiss()
                 action()
+            }
+            if (contentScroll != null) setOnKeyListener { _, keyCode, event ->
+                val direction = when (keyCode) {
+                    KeyEvent.KEYCODE_DPAD_UP -> -1
+                    KeyEvent.KEYCODE_DPAD_DOWN -> 1
+                    else -> return@setOnKeyListener false
+                }
+                if (event.action == KeyEvent.ACTION_DOWN) contentScroll.smoothScrollBy(0, direction * dp(MAX_CONTENT_DP / 3))
+                true
             }
         }
     }

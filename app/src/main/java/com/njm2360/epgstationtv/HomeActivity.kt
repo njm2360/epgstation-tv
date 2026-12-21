@@ -54,7 +54,7 @@ class HomeActivity : AppCompatActivity() {
         } ?: return@execute
         Log.i("Update", "found ${release.version}")
         worker.post {
-            showMenu("新しいバージョン", listOf("更新" to { update(release) }, "後で" to {}), "Ver ${release.version}\n\n${release.notes}".trim())
+            showMenu("新しいバージョン", listOf("更新" to { update(release) }, "後で" to {}), release.notes)
         }
     }
 

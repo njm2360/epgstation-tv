@@ -11,14 +11,15 @@ import androidx.core.content.ContextCompat
 import java.io.IOException
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import org.json.JSONArray
 import org.json.JSONObject
 
-/** GitHubのリリース。[apkUrl]はリリースワークフローが添付したAPK */
+/** GitHubのリリース。[notes]は今の版より新しい全リリースのノート。[apkUrl]はリリースワークフローが添付したAPK */
 class Release(val version: String, val notes: String, val apkUrl: String)
 
 /** GitHubの最新リリースを確認し、APKをPackageInstallerでインストールする。通信は呼び出し元のスレッドで行う */
 object Updater {
-    private const val LATEST_URL = "https://api.github.com/repos/njm2360/epgstation-tv/releases/latest"
+    private const val RELEASES_URL = "https://api.github.com/repos/njm2360/epgstation-tv/releases?per_page=100"
     private const val ACTION_STATUS = "com.njm2360.epgstationtv.INSTALL_STATUS"
     private const val KEY_NOTIFY = "update_notify"
 
@@ -34,21 +35,34 @@ object Updater {
     /** 今の版より新しいリリースが無い場合はnull。ローカルビルド（dev）はデバッグ鍵で署名していてリリースを上書きできないので確認しない */
     fun newerRelease(): Release? {
         val current = versionParts(BuildConfig.VERSION_NAME) ?: return null
-        val o = http.newCall(Request.Builder().url(LATEST_URL).build()).execute().use {
+        val list = http.newCall(Request.Builder().url(RELEASES_URL).build()).execute().use {
             if (!it.isSuccessful) throw IOException("HTTP ${it.code}")
-            JSONObject(it.body.string())
+            JSONArray(it.body.string())
         }
-        val version = o.getString("tag_name").removePrefix("v")
-        val latest = versionParts(version) ?: return null
-        if (compareValuesBy(latest, current, { it[0] }, { it[1] }, { it[2] }) <= 0) return null
-        val assets = o.getJSONArray("assets")
-        val apk = (0 until assets.length()).map { assets.getJSONObject(it) }.firstOrNull { it.getString("name").endsWith(".apk") } ?: return null
-        return Release(version, notes(if (o.isNull("body")) "" else o.getString("body")), apk.getString("browser_download_url"))
+        val newer = (0 until list.length()).map { list.getJSONObject(it) }.filter { !it.getBoolean("prerelease") }
+            .mapNotNull { o ->
+                val version = o.getString("tag_name").removePrefix("v")
+                val parts = versionParts(version) ?: return@mapNotNull null
+                val apkUrl = apkUrl(o) ?: return@mapNotNull null
+                parts to Release(version, "Ver $version\n${notes(if (o.isNull("body")) "" else o.getString("body"))}".trim(), apkUrl)
+            }
+            .filter { (parts, _) -> VERSION_ORDER.compare(parts, current) > 0 }
+            .sortedWith(compareByDescending(VERSION_ORDER) { it.first })
+            .map { it.second }
+        val latest = newer.firstOrNull() ?: return null
+        return Release(latest.version, newer.joinToString("\n\n") { it.notes }, latest.apkUrl)
+    }
+
+    private fun apkUrl(release: JSONObject): String? {
+        val assets = release.getJSONArray("assets")
+        return (0 until assets.length()).map { assets.getJSONObject(it) }.firstOrNull { it.getString("name").endsWith(".apk") }?.getString("browser_download_url")
     }
 
     // リリースノートは「- 」の箇条書きで書く。それ以外の行（自動生成のFull Changelogなど）は出さない
     private fun notes(body: String) =
         body.lines().filter { it.startsWith("- ") }.joinToString("\n") { "・" + it.removePrefix("- ").trim() }
+
+    private val VERSION_ORDER = compareBy<List<Int>>({ it[0] }, { it[1] }, { it[2] })
 
     private fun versionParts(version: String) =
         Regex("""(\d+)\.(\d+)\.(\d+)""").matchEntire(version)?.groupValues?.drop(1)?.map { it.toInt() }
