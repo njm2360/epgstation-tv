@@ -2,7 +2,14 @@ package com.njm2360.epgstationtv
 
 import android.content.Context
 import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.ColorFilter
+import android.graphics.Paint
+import android.graphics.PixelFormat
+import android.graphics.RectF
 import android.graphics.Typeface
+import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
 import android.text.TextUtils
@@ -92,6 +99,7 @@ class RecordedListActivity : AppCompatActivity() {
     }
 
     private var channels = emptyMap<Long, Channel>()
+    private var rules = emptyMap<Int, Rule>()
 
     /** 古い順 */
     private var recorded = emptyList<Recorded>()
@@ -153,11 +161,13 @@ class RecordedListActivity : AppCompatActivity() {
             try {
                 val newChannels = channels.ifEmpty { Api.channels() }
                 val newRecorded = Api.recorded().sortedBy { it.startAt }
+                val newRules = Api.rules().associateBy { it.id }
                 val available = Api.storageAvailableOrNull()
                 worker.post {
                     remainingText.showRemaining(available)
                     this.available = available
                     channels = newChannels
+                    rules = newRules
                     recorded = newRecorded
                     // 画面を開いて最初の読み込みでは、最後に再生した番組の行（まとめ番組ではまとめの行）にカーソルを置く
                     rebuild(cursorId = store.lastPlayed().takeIf { main.rows.isEmpty() })
@@ -347,8 +357,8 @@ class RecordedListActivity : AppCompatActivity() {
                 maxLines = 1
             }, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { rightMargin = dp(3) })
         }
-        main = buildList()
-        group = buildList()
+        main = buildList(inGroup = false)
+        group = buildList(inGroup = true)
         group.view.visibility = View.GONE
         group.view.background = frameBackground(8, 3)
         group.view.setPadding(dp(16), dp(12), dp(16), dp(6))
@@ -387,7 +397,8 @@ class RecordedListActivity : AppCompatActivity() {
         }
     }
 
-    private fun buildList() = PagedList(this, PAGE_SIZE, "録画がありません", ::buildRow, ::drawFocus, ::bindRow)
+    private fun buildList(inGroup: Boolean) =
+        PagedList(this, PAGE_SIZE, "録画がありません", ::buildRow, ::drawFocus, { views: RowViews, row: Row -> bindRow(views, row, inGroup) })
 
     /** 行の高さは上から積み上げた度合いを丸めて決める。度合いの合計は1なので、一覧全体の高さは動く途中も変わらない */
     private fun drawFocus(rowViews: List<RowViews>, values: FloatArray) {
@@ -421,7 +432,7 @@ class RecordedListActivity : AppCompatActivity() {
             gravity = Gravity.CENTER_VERTICAL
             setPadding(dp(MARKS_WIDTH_DP), 0, 0, 0)
             addView(divider(), LinearLayout.LayoutParams(dp(1), MATCH_PARENT))
-            addView(date, LinearLayout.LayoutParams(dp(120), WRAP_CONTENT).apply { leftMargin = dp(10) })
+            addView(date, LinearLayout.LayoutParams(dp(98), WRAP_CONTENT).apply { leftMargin = dp(10) })
             addView(divider(), LinearLayout.LayoutParams(dp(1), MATCH_PARENT))
             addView(channel, LinearLayout.LayoutParams(dp(150), WRAP_CONTENT).apply { leftMargin = dp(10) })
             addView(divider(), LinearLayout.LayoutParams(dp(1), MATCH_PARENT))
@@ -483,22 +494,41 @@ class RecordedListActivity : AppCompatActivity() {
         if (groupRuleId != null) group.render()
     }
 
-    private fun bindRow(views: RowViews, row: Row) {
+    /** [inGroup]はまとめ番組の枠の中の行か */
+    private fun bindRow(views: RowViews, row: Row, inGroup: Boolean) {
         val r = row.shown
         val ids = row.selectableIds
-        val marks = listOfNotNull(
-            ("✓" to MARK_BLUE).takeIf { ids.isNotEmpty() && selected.containsAll(ids) },
-            ("未" to MARK_BLUE).takeIf { row.programs.any { !store.isWatched(it.id) } },
-            ("録画中" to MARK_RED).takeIf { row.programs.any { it.isRecording } },
-            ("まとめ" to MARK_GREEN).takeIf { row.isGroup },
-            ("プロテクト" to MARK_GREY).takeIf { !row.isGroup && r.isProtected },
-        )
+        val isAuto = rules[r.ruleId]?.let { ReserveType.of(it) } == ReserveType.AUTO
+        val isLocked = !row.isGroup && r.isProtected
+        // 文字のマークは1つの位置を共用する
+        val textMark = when {
+            row.isGroup -> (if (isAuto) "おまかせ" else "まとめ") to MARK_GREEN
+            !inGroup && isAuto -> "おま\nかせ" to MARK_GREEN
+            else -> null
+        }
+        val isSelected = ids.isNotEmpty() && selected.containsAll(ids)
+        val isUnwatched = row.programs.any { !store.isWatched(it.id) }
+        val isRecording = row.programs.any { it.isRecording }
         // 内容の変わらない行は作り直さない。作り直すとキーを受けたフレームが遅れる（RowFocus参照）
-        val content = listOf(row.key, marks, row.programs.size, r.name, r.startAt, r.endAt, channelText(r), r.thumbnailId)
+        val content = listOf(row.key, isSelected, isUnwatched, isRecording, textMark, isLocked, row.programs.size, r.name, r.startAt, r.endAt, channelText(r), r.thumbnailId)
         if (views.root.tag == content) return
         views.root.tag = content
         views.marks.removeAllViews()
-        marks.forEach { (text, color) -> views.marks.addView(mark(text, color)) }
+        // マークは種類ごとに決まった位置に同じ高さで置く。無いマークの位置は空ける
+        val slots = listOf(
+            mark("✓", MARK_BLUE).apply { typeface = Typeface.DEFAULT_BOLD }.takeIf { isSelected },
+            mark("未", MARK_BLUE).takeIf { isUnwatched },
+            mark("●", Color.TRANSPARENT).apply {
+                setTextColor(MARK_RED)
+                // 「●」の字形は行の中央より上に寄っているので、上の余白で下げる
+                setPadding(0, dp(2), 0, 0)
+            }.takeIf { isRecording },
+            textMark?.let { (text, color) -> textMark(text, color, isSheets = row.isGroup) },
+            PadlockView(this).takeIf { isLocked },
+        )
+        MARK_SLOTS_DP.zip(slots) { widthDp, view ->
+            views.marks.addView(view ?: View(this), LinearLayout.LayoutParams(dp(widthDp), dp(MARK_HEIGHT_DP)).apply { rightMargin = dp(MARK_GAP_DP) })
+        }
 
         val date = formatDateColored(r.startAt)
         views.date.text = date
@@ -544,8 +574,12 @@ class RecordedListActivity : AppCompatActivity() {
         /** カーソルの無い行の高さ。カーソルの行は2行分 */
         private const val ROW_HEIGHT_DP = 37
 
+        /** 「✓」「未」「●」、文字のマーク、錠前の位置の幅 */
+        private val MARK_SLOTS_DP = listOf(24, 24, 16, TEXT_MARK_WIDTH_DP, 18)
+        private const val MARK_GAP_DP = 4
+
         /** マークの欄の幅 */
-        private const val MARKS_WIDTH_DP = 120
+        private val MARKS_WIDTH_DP = MARK_SLOTS_DP.sumOf { it + MARK_GAP_DP }
     }
 }
 
@@ -563,4 +597,67 @@ fun Context.showRecordedDescription(r: Recorded, channel: Channel?) {
 private fun formatLength(r: Recorded): String {
     val minutes = (r.endAt - r.startAt) / 60_000
     return "%d:%02d".format(minutes / 60, minutes % 60)
+}
+
+/** 文字のマーク。文字を横に縮めて、決まった大きさの枠に入れる。[isSheets]はまとめ番組のマークで、重ねた紙の形にする */
+private fun Context.textMark(text: String, color: Int, isSheets: Boolean) = mark(text, color).apply {
+    val lines = text.lines()
+    // 2行のマークも1行のマークと同じ高さにする
+    if (lines.size > 1) {
+        textSize = 11f
+        linePitch(11)
+    }
+    val step = if (isSheets) dp(2) else 0
+    if (isSheets) {
+        textSize = 13f
+        background = SheetsDrawable(color, step.toFloat())
+    }
+    // 左右の余白は文字を縮めて空ける。paddingにすると、文字幅の端数で最後の文字が折り返す
+    setPadding(0, 0, 2 * step, 2 * step)
+    textScaleX = minOf(1f, (dp(TEXT_MARK_WIDTH_DP) - dp(4) - 2 * step) / lines.maxOf { paint.measureText(it) })
+}
+
+private const val TEXT_MARK_WIDTH_DP = 40
+private const val MARK_HEIGHT_DP = 24
+
+/** 3枚の紙を右下へ[step]ずつずらして重ねた形。手前の紙が左上 */
+private class SheetsDrawable(color: Int, private val step: Float) : Drawable() {
+    private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { this.color = color }
+    private val edge = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        this.color = 0xFFE8EAEC.toInt()
+        style = Paint.Style.STROKE
+        strokeWidth = step / 2
+    }
+
+    override fun draw(canvas: Canvas) {
+        for (i in 2 downTo 0) {
+            val sheet = RectF(bounds.left + i * step, bounds.top + i * step, bounds.right - (2 - i) * step, bounds.bottom - (2 - i) * step)
+            canvas.drawRoundRect(sheet, step, step, fill)
+            canvas.drawRoundRect(sheet, step, step, edge)
+        }
+    }
+
+    override fun setAlpha(alpha: Int) {}
+    override fun setColorFilter(filter: ColorFilter?) {}
+    @Deprecated("Deprecated in Java")
+    override fun getOpacity() = PixelFormat.TRANSLUCENT
+}
+
+/** プロテクトの錠前のマーク */
+private class PadlockView(context: Context) : View(context) {
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF33373B.toInt() }
+
+    override fun onDraw(canvas: Canvas) {
+        val w = width.toFloat()
+        val h = height.toFloat()
+        val u = w / 18
+        paint.style = Paint.Style.FILL
+        canvas.drawRoundRect(RectF(u, h * 0.45f, w - u, h - u), 2 * u, 2 * u, paint)
+        // 掛け金は半円と、本体までの縦線
+        paint.style = Paint.Style.STROKE
+        paint.strokeWidth = 2.5f * u
+        val shackle = RectF(4.5f * u, 2 * u, w - 4.5f * u, 11 * u)
+        canvas.drawArc(shackle, 180f, 180f, false, paint)
+        for (x in listOf(shackle.left, shackle.right)) canvas.drawLine(x, shackle.centerY(), x, h / 2, paint)
+    }
 }
