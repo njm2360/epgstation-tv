@@ -30,16 +30,21 @@ class RecordedListActivity : AppCompatActivity() {
         val selectableIds get() = programs.filter { it.isDeletable }.map { it.id }
     }
 
+    /** 通常の行は1行の[compact]、カーソルの行は2行の[expanded]を出す。[marks]は両方に共通で、カーソルの行では2行目に置く */
     private class RowViews(
         override val root: LinearLayout,
         val thumb: ImageView,
         val marks: LinearLayout,
+        val compact: View,
         val date: TextView,
         val channel: TextView,
         val name: TextView,
+        val expanded: View,
+        val expandedDate: TextView,
+        val expandedName: TextView,
         val detail: TextView,
     ) : PagedRowViews {
-        /** [t]は0（通常の行）～1（カーソルの行）。行を[height]に広げ、隠れていた2行目を下から出す */
+        /** [t]は0（通常の行）～1（カーソルの行）。行を[height]に広げながら、[marks]を2行目へ下ろす。[compact]と[expanded]の文字が重なって見えないように、[compact]を消し終えてから[expanded]を出す */
         fun drawFocus(t: Float, height: Int) {
             val density = root.resources.displayMetrics.density
             root.layoutParams.height = height
@@ -50,7 +55,11 @@ class RecordedListActivity : AppCompatActivity() {
                 this.height = height
                 rightMargin = ((8 + 130) * density).roundToInt() - width
             }
-            detail.alpha = t
+            compact.alpha = (1 - 2 * t).coerceAtLeast(0f)
+            expanded.alpha = (2 * t - 1).coerceAtLeast(0f)
+            // 通常の行では、隠れている文字の配置を計算させない
+            expanded.visibility = if (t == 0f) View.GONE else View.VISIBLE
+            marks.translationY = (height - root.context.dp(ROW_HEIGHT_DP)).toFloat()
             root.requestLayout()
         }
     }
@@ -399,16 +408,18 @@ class RecordedListActivity : AppCompatActivity() {
             scaleType = ImageView.ScaleType.CENTER_CROP
             setBackgroundColor(0xFF3A3E42.toInt())
         }
-        val marks = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
-        val date = label(17f)
-        val channel = label(17f).apply { maxLines = 1 }
-        val name = label(17f).apply {
+        fun nameLabel() = label(17f).apply {
+            gravity = Gravity.CENTER_VERTICAL
             maxLines = 1
             ellipsize = TextUtils.TruncateAt.END
         }
-        val line = LinearLayout(this).apply {
+        val marks = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
+        val date = label(17f)
+        val channel = label(17f).apply { maxLines = 1 }
+        val name = nameLabel()
+        val compact = LinearLayout(this).apply {
             gravity = Gravity.CENTER_VERTICAL
-            addView(marks, LinearLayout.LayoutParams(dp(120), MATCH_PARENT))
+            setPadding(dp(MARKS_WIDTH_DP), 0, 0, 0)
             addView(divider(), LinearLayout.LayoutParams(dp(1), MATCH_PARENT))
             addView(date, LinearLayout.LayoutParams(dp(120), WRAP_CONTENT).apply { leftMargin = dp(10) })
             addView(divider(), LinearLayout.LayoutParams(dp(1), MATCH_PARENT))
@@ -416,25 +427,33 @@ class RecordedListActivity : AppCompatActivity() {
             addView(divider(), LinearLayout.LayoutParams(dp(1), MATCH_PARENT))
             addView(name, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f).apply { setMargins(dp(10), 0, dp(10), 0) })
         }
-        val detail = label(17f).apply {
-            // 2行目は放送局の欄にそろえる
-            setPadding(dp(120 + 1 + 10 + 120 + 1 + 10), 0, 0, 0)
-            gravity = Gravity.CENTER_VERTICAL
+        val expandedDate = label(17f).apply { gravity = Gravity.CENTER_VERTICAL }
+        val expandedName = nameLabel()
+        val detail = nameLabel()
+        val expanded = LinearLayout(this).apply {
+            addView(expandedDate, LinearLayout.LayoutParams(dp(MARKS_WIDTH_DP), dp(ROW_HEIGHT_DP)))
+            addView(LinearLayout(context).apply {
+                orientation = LinearLayout.VERTICAL
+                addView(expandedName, LinearLayout.LayoutParams(MATCH_PARENT, dp(ROW_HEIGHT_DP)))
+                addView(detail, LinearLayout.LayoutParams(MATCH_PARENT, dp(ROW_HEIGHT_DP)))
+            }, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f).apply { setMargins(dp(10), 0, dp(10), 0) })
         }
-        // 2行目は常に1行目の下に置き、行の高さで切って隠す。行を広げる途中で1行目の文字が動かないように
-        val column = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            addView(line, LinearLayout.LayoutParams(MATCH_PARENT, dp(ROW_HEIGHT_DP)))
-            addView(detail, LinearLayout.LayoutParams(MATCH_PARENT, dp(ROW_HEIGHT_DP)))
+        // 中の文字は重ならない。まとめて別のバッファに描かずに、文字ごとに透明度を掛けて描かせる
+        listOf(compact, expanded).forEach { it.forceHasOverlappingRendering(false) }
+        // 行の高さが変わっても、中の寸法は変えずに行の下端で切る
+        val column = FrameLayout(this).apply {
+            addView(compact, FrameLayout.LayoutParams(MATCH_PARENT, dp(ROW_HEIGHT_DP)))
+            addView(expanded, FrameLayout.LayoutParams(MATCH_PARENT, dp(2 * ROW_HEIGHT_DP)))
+            addView(marks, FrameLayout.LayoutParams(dp(MARKS_WIDTH_DP), dp(ROW_HEIGHT_DP)))
         }
         val root = LinearLayout(this).apply {
             gravity = Gravity.TOP
             visibility = View.GONE
             layoutParams = LinearLayout.LayoutParams(MATCH_PARENT, dp(ROW_HEIGHT_DP)).apply { bottomMargin = dp(2) }
             addView(thumb, LinearLayout.LayoutParams(dp(66), dp(ROW_HEIGHT_DP)))
-            addView(column, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+            addView(column, LinearLayout.LayoutParams(0, MATCH_PARENT, 1f))
         }
-        return RowViews(root, thumb, marks, date, channel, name, detail)
+        return RowViews(root, thumb, marks, compact, date, channel, name, expanded, expandedDate, expandedName, detail)
     }
 
     /** 読み込み前から同じ形で出す */
@@ -481,10 +500,14 @@ class RecordedListActivity : AppCompatActivity() {
         views.marks.removeAllViews()
         marks.forEach { (text, color) -> views.marks.addView(mark(text, color)) }
 
-        views.date.text = formatDateColored(r.startAt)
+        val date = formatDateColored(r.startAt)
+        views.date.text = date
+        views.expandedDate.text = date
         views.channel.text = channelText(r)
-        views.name.text = programName(r.name)
-        views.detail.text = "開始時刻 ${formatTime(r.startAt)}    録画時間 ${formatLength(r)}" + if (row.isGroup) "    番組数 ${row.programs.size}" else ""
+        val name = programName(r.name)
+        views.name.text = name
+        views.expandedName.text = name
+        views.detail.text = "${channelText(r)}    開始時刻 ${formatTime(r.startAt)}    録画時間 ${formatLength(r)}" + if (row.isGroup) "    番組数 ${row.programs.size}" else ""
         bindThumbnail(views.thumb, r.thumbnailId)
     }
 
@@ -520,6 +543,9 @@ class RecordedListActivity : AppCompatActivity() {
 
         /** カーソルの無い行の高さ。カーソルの行は2行分 */
         private const val ROW_HEIGHT_DP = 37
+
+        /** マークの欄の幅 */
+        private const val MARKS_WIDTH_DP = 120
     }
 }
 
