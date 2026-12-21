@@ -23,21 +23,21 @@ import androidx.appcompat.app.AppCompatActivity
 class RecordedListActivity : AppCompatActivity() {
 
     /** まとめ番組は同じルールの番組を新しい順に持つ */
-    private class Row(val programs: List<Recorded>, val isGroup: Boolean) {
+    private class Row(val programs: List<Recorded>, val isGroup: Boolean) : PagedRow {
         val head get() = programs[0]
-        val key get() = if (isGroup) "rule:${head.ruleId}" else "recorded:${head.id}"
+        override val key get() = if (isGroup) "rule:${head.ruleId}" else "recorded:${head.id}"
         val selectableIds get() = programs.filter { it.isDeletable }.map { it.id }
     }
 
     private class RowViews(
-        val root: LinearLayout,
+        override val root: LinearLayout,
         val thumb: ImageView,
         val marks: LinearLayout,
         val date: TextView,
         val channel: TextView,
         val name: TextView,
         val detail: TextView,
-    ) {
+    ) : PagedRowViews {
         /** [t]は0（通常の行）～1（カーソルの行）。行を[height]に広げ、隠れていた2行目を下から出す */
         fun drawFocus(t: Float, height: Int) {
             val density = root.resources.displayMetrics.density
@@ -51,45 +51,6 @@ class RecordedListActivity : AppCompatActivity() {
             }
             detail.alpha = t
             root.requestLayout()
-        }
-    }
-
-    /** 録画一覧とまとめ番組の枠に1つずつ */
-    private inner class Pane {
-        var rows = emptyList<Row>()
-        var cursor = 0
-        val message = label(20f).apply { setPadding(dp(8), dp(24), 0, 0) }
-        val pageText = label(17f).apply { gravity = Gravity.END }
-        val rowViews = List(PAGE_SIZE) { buildRow() }
-
-        // 行の高さは上から積み上げた度合いを丸めて決める。度合いの合計は1なので、一覧全体の高さは動く途中も変わらない
-        val focus = RowFocus(PAGE_SIZE) { values ->
-            val base = dp(ROW_HEIGHT_DP)
-            var total = 0f
-            var shown = 0
-            rowViews.forEachIndexed { i, views ->
-                total += values[i]
-                val extra = (total * base).roundToInt()
-                views.drawFocus(values[i], base + extra - shown)
-                shown = extra
-            }
-        }
-        val list = LinearLayout(this@RecordedListActivity).apply {
-            orientation = LinearLayout.VERTICAL
-            addView(message)
-            rowViews.forEach { addView(it.root) }
-        }
-        val view = LinearLayout(this@RecordedListActivity).apply {
-            orientation = LinearLayout.VERTICAL
-            addView(list, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
-            addView(pageText, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
-        }
-
-        /** [cursorKey]の行が無くなった場合は同じ位置に置く */
-        fun setRows(newRows: List<Row>, cursorKey: String? = rows.getOrNull(cursor)?.key) {
-            rows = newRows
-            val index = rows.indexOfFirst { it.key == cursorKey }
-            cursor = if (index >= 0) index else cursor.coerceIn(0, (rows.size - 1).coerceAtLeast(0))
         }
     }
 
@@ -125,8 +86,10 @@ class RecordedListActivity : AppCompatActivity() {
     private var groupRuleId: Int? = null
     private val selected = mutableSetOf<Int>()
 
-    private lateinit var main: Pane
-    private lateinit var group: Pane
+    private lateinit var main: PagedList<Row, RowViews>
+
+    /** まとめ番組の枠 */
+    private lateinit var group: PagedList<Row, RowViews>
     private lateinit var groupShade: View
     private val active get() = if (groupRuleId != null) group else main
     private lateinit var root: LinearLayout
@@ -134,7 +97,6 @@ class RecordedListActivity : AppCompatActivity() {
     private lateinit var remainingText: TextView
     private lateinit var tabBar: LinearLayout
     private var keyGuideSelecting = false
-    private var keyRepeating = false
     private val repeatThrottle = KeyRepeatThrottle()
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -172,13 +134,13 @@ class RecordedListActivity : AppCompatActivity() {
                 }
             } catch (e: Exception) {
                 Log.e(TAG, "load failed", e)
-                worker.post { main.message.showMessage("録画一覧を取得できません") }
+                worker.post { main.showMessage("録画一覧を取得できません") }
             }
         }
     }
 
     /** [cursorId]の番組を含む行がある場合は、[mainCursorKey]より優先してカーソルを置く。まとめ番組の枠の番組が無くなった場合は枠を閉じる */
-    private fun rebuild(mainCursorKey: String? = main.rows.getOrNull(main.cursor)?.key, cursorId: Int? = null) {
+    private fun rebuild(mainCursorKey: String? = main.current?.key, cursorId: Int? = null) {
         val programs = recorded.filter(tabs[tab].second)
         selected.retainAll(recorded.map { it.id }.toSet())
         val rows = if (!grouped) {
@@ -209,37 +171,27 @@ class RecordedListActivity : AppCompatActivity() {
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         if (event.action != KeyEvent.ACTION_DOWN) return super.dispatchKeyEvent(event)
         if (!repeatThrottle.accept(event)) return true
-        keyRepeating = event.repeatCount > 0
         val pane = active
-        val page = pane.cursor / PAGE_SIZE
+        if (pane.handleKey(event, ::onCursorMoved)) return true
         when (event.keyCode) {
-            KeyEvent.KEYCODE_DPAD_UP -> moveCursor(pane.cursor - 1)
-            KeyEvent.KEYCODE_DPAD_DOWN -> moveCursor(pane.cursor + 1)
-            KeyEvent.KEYCODE_MEDIA_REWIND -> moveCursor((page - 1) * PAGE_SIZE)
-            KeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> moveCursor((page + 1) * PAGE_SIZE)
             KeyEvent.KEYCODE_DPAD_LEFT -> if (pane === main && tab > 0) selectTab(tab - 1)
             KeyEvent.KEYCODE_DPAD_RIGHT -> if (pane === main && tab < tabs.size - 1) selectTab(tab + 1)
             KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE ->
-                pane.rows.getOrNull(pane.cursor)?.let { if (selected.isEmpty()) open(it) else toggleSelection(it) }
+                pane.current?.let { if (selected.isEmpty()) open(it) else toggleSelection(it) }
             KeyEvent.KEYCODE_MENU -> showSubmenu()
             else -> return super.dispatchKeyEvent(event)
         }
         return true
     }
 
-    private fun moveCursor(index: Int) {
-        val pane = active
-        if (index !in pane.rows.indices) return
-        if (index / PAGE_SIZE != pane.cursor / PAGE_SIZE) pane.list.fadeSwap()
-        pane.cursor = index
-        groupRuleId?.let { store.saveGroupCursor(it, pane.rows[index].head.id) }
+    private fun onCursorMoved() {
+        groupRuleId?.let { store.saveGroupCursor(it, group.current!!.head.id) }
         render()
     }
 
     private fun selectTab(index: Int) {
         tab = index
-        main.cursor = 0
-        main.list.fadeSwap()
+        main.moveToTop()
         rebuild(mainCursorKey = null)
     }
 
@@ -252,12 +204,12 @@ class RecordedListActivity : AppCompatActivity() {
         val rows = groupRows(ruleId)
         val saved = rows.indexOfFirst { it.head.id == store.groupCursor(ruleId) }
         val unwatched = rows.indexOfFirst { !store.isWatched(it.head.id) }
-        group.rows = rows
-        group.cursor = when {
+        val index = when {
             saved >= 0 -> saved
             unwatched >= 0 -> unwatched
             else -> rows.size - 1
         }
+        group.setRows(rows, rows[index].key)
         groupRuleId = ruleId
         render()
     }
@@ -277,7 +229,7 @@ class RecordedListActivity : AppCompatActivity() {
 
     /** 項目は常に同じ並びにして、使えない項目は灰色にする */
     private fun showSubmenu() {
-        val row = active.rows.getOrNull(active.cursor) ?: return
+        val row = active.current ?: return
         val r = row.head
         val selecting = selected.isNotEmpty()
         val single = !selecting && !row.isGroup
@@ -382,8 +334,8 @@ class RecordedListActivity : AppCompatActivity() {
                 maxLines = 1
             }, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { rightMargin = dp(3) })
         }
-        main = Pane()
-        group = Pane()
+        main = buildList()
+        group = buildList()
         group.view.visibility = View.GONE
         group.view.background = frameBackground(8, 3)
         group.view.setPadding(dp(16), dp(12), dp(16), dp(6))
@@ -408,7 +360,7 @@ class RecordedListActivity : AppCompatActivity() {
         root = screen(header(titleText, remainingText), content, keyGuide()).apply { clipChildren = false }
         setContentView(root)
         renderHeader()
-        main.message.showMessage("読み込み中")
+        main.showMessage("読み込み中")
     }
 
     private fun keyGuide() = if (selected.isEmpty()) keyGuide(
@@ -418,6 +370,21 @@ class RecordedListActivity : AppCompatActivity() {
         Key.OK to "選択/取消", Key.REWIND to "前ページ", Key.FAST_FORWARD to "次ページ",
         Key.MENU to "サブメニュー", Key.BACK to "選択を取り消す",
     )
+
+    private fun buildList() = PagedList(this, PAGE_SIZE, "録画がありません", ::buildRow, ::drawFocus, ::bindRow)
+
+    /** 行の高さは上から積み上げた度合いを丸めて決める。度合いの合計は1なので、一覧全体の高さは動く途中も変わらない */
+    private fun drawFocus(rowViews: List<RowViews>, values: FloatArray) {
+        val base = dp(ROW_HEIGHT_DP)
+        var total = 0f
+        var shown = 0
+        rowViews.forEachIndexed { i, views ->
+            total += values[i]
+            val extra = (total * base).roundToInt()
+            views.drawFocus(values[i], base + extra - shown)
+            shown = extra
+        }
+    }
 
     private fun buildRow(): RowViews {
         fun divider() = View(this).apply { setBackgroundColor(0xFFFFFFFF.toInt()) }
@@ -488,32 +455,14 @@ class RecordedListActivity : AppCompatActivity() {
             root.removeViewAt(root.childCount - 1)
             root.addView(keyGuide(), LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
         }
-        renderPane(main)
+        main.render()
         groupShade.setOpen(groupRuleId != null)
         group.view.setOpen(groupRuleId != null, scaleFrom = POPUP_SCALE_FROM)
-        if (groupRuleId != null) renderPane(group)
-    }
-
-    private fun renderPane(pane: Pane) {
-        val page = pane.cursor / PAGE_SIZE
-        pane.pageText.text = formatPage(pane.cursor, pane.rows.size, PAGE_SIZE)
-        if (pane.rows.isEmpty()) pane.message.showMessage("録画がありません") else pane.message.visibility = View.GONE
-        pane.focus.set(pane.cursor - page * PAGE_SIZE, List(PAGE_SIZE) { pane.rows.getOrNull(page * PAGE_SIZE + it)?.key }, animate = !keyRepeating)
-        pane.rowViews.forEachIndexed { i, views ->
-            val index = page * PAGE_SIZE + i
-            val row = pane.rows.getOrNull(index)
-            if (row == null) {
-                views.root.visibility = View.GONE
-            } else {
-                bindRow(views, row)
-            }
-        }
+        if (groupRuleId != null) group.render()
     }
 
     private fun bindRow(views: RowViews, row: Row) {
         val r = row.head
-        views.root.visibility = View.VISIBLE
-
         val ids = row.selectableIds
         val marks = listOfNotNull(
             ("✓" to MARK_BLUE).takeIf { ids.isNotEmpty() && selected.containsAll(ids) },

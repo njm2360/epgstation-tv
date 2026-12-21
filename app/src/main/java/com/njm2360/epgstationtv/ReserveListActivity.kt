@@ -25,7 +25,7 @@ class ReserveListActivity : AppCompatActivity() {
     private enum class Mode(val title: String) { LIST("予約一覧"), WEEKLY("毎週一覧"), CONFLICT("予約重複確認") }
 
     private class RowViews(
-        val root: LinearLayout,
+        override val root: LinearLayout,
         val bar: View,
         val dateTime: TextView,
         val channel: TextView,
@@ -33,7 +33,7 @@ class ReserveListActivity : AppCompatActivity() {
         val repeatMark: TextView,
         val statusMark: TextView,
         val methodMark: TextView,
-    )
+    ) : PagedRowViews
 
     /** [reserve]は予約が0件の毎週予約の行ではnull。[repeatRule]は予約一覧の毎週予約の行だけ。日時と番組名は表示用で、予約の値とは限らない */
     private class Row(
@@ -44,10 +44,10 @@ class ReserveListActivity : AppCompatActivity() {
         val endAt: Long,
         val name: String,
         val seriesEnd: Boolean = false,
-    ) {
+    ) : PagedRow {
         constructor(r: Reserve, repeatRule: Rule? = null) : this(r, repeatRule, r.channelId, r.startAt, r.endAt, r.name)
 
-        val key get() = repeatRule?.let { "rule${it.id}" } ?: "reserve${reserve!!.id}"
+        override val key get() = repeatRule?.let { "rule${it.id}" } ?: "reserve${reserve!!.id}"
     }
 
     private val worker = Worker(this, TAG)
@@ -66,21 +66,12 @@ class ReserveListActivity : AppCompatActivity() {
 
     private var channels = emptyMap<Long, Channel>()
     private var rules = emptyMap<Int, Rule>()
-    private var rows = emptyList<Row>()
-    private var cursor = 0
-    private var keyRepeating = false
     private val repeatThrottle = KeyRepeatThrottle()
-    // 予約重複確認は上の文に番組名が入ると4行になる場合がある
-    private val pageSize get() = if (mode == Mode.CONFLICT) 6 else 8
 
-    private lateinit var pageText: TextView
     private lateinit var remainingText: TextView
     private lateinit var titleText: TextView
     private lateinit var countText: TextView
-    private lateinit var messageText: TextView
-    private lateinit var list: LinearLayout
-    private val rowViews = mutableListOf<RowViews>()
-    private val focus by lazy { RowFocus(pageSize) { values -> rowViews.forEachIndexed { i, views -> views.root.setBackgroundColor(blendColor(ROW_COLOR, CURSOR_COLOR, values[i])) } } }
+    private lateinit var list: PagedList<Row, RowViews>
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -112,17 +103,14 @@ class ReserveListActivity : AppCompatActivity() {
                 val available = Api.storageAvailableOrNull()
                 worker.post {
                     remainingText.showRemaining(available)
-                    val key = rows.getOrNull(cursor)?.key ?: if (mode == Mode.CONFLICT) "reserve$targetId" else null
                     channels = newChannels
                     rules = newRules
-                    rows = newRows
-                    val index = rows.indexOfFirst { it.key == key }
-                    cursor = if (index >= 0) index else cursor.coerceIn(0, (rows.size - 1).coerceAtLeast(0))
+                    list.setRows(newRows, list.current?.key ?: if (mode == Mode.CONFLICT) "reserve$targetId" else null)
                     render()
                 }
             } catch (e: Exception) {
                 Log.e(TAG, "load failed", e)
-                worker.post { messageText.showMessage("予約一覧を取得できません") }
+                worker.post { list.showMessage("予約一覧を取得できません") }
             }
         }
     }
@@ -166,26 +154,14 @@ class ReserveListActivity : AppCompatActivity() {
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         if (event.action != KeyEvent.ACTION_DOWN) return super.dispatchKeyEvent(event)
         if (!repeatThrottle.accept(event)) return true
-        keyRepeating = event.repeatCount > 0
-        val page = cursor / pageSize
-        val row = rows.getOrNull(cursor)
+        if (list.handleKey(event, ::render)) return true
+        val row = list.current
         when (event.keyCode) {
-            KeyEvent.KEYCODE_DPAD_UP -> moveCursor(cursor - 1)
-            KeyEvent.KEYCODE_DPAD_DOWN -> moveCursor(cursor + 1)
-            KeyEvent.KEYCODE_MEDIA_REWIND -> moveCursor((page - 1) * pageSize)
-            KeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> moveCursor((page + 1) * pageSize)
             KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> row?.let { select(it) }
             KeyEvent.KEYCODE_MENU -> if (mode == Mode.LIST) row?.let { showSubmenu(it) }
             else -> return super.dispatchKeyEvent(event)
         }
         return true
-    }
-
-    private fun moveCursor(index: Int) {
-        if (index !in rows.indices) return
-        if (index / pageSize != cursor / pageSize) list.fadeSwap()
-        cursor = index
-        render()
     }
 
     private fun typeOf(row: Row) = row.repeatRule?.let { ReserveType.of(it) } ?: ReserveType.of(row.reserve!!, rules[row.reserve.ruleId])
@@ -260,30 +236,17 @@ class ReserveListActivity : AppCompatActivity() {
     // ----表示----
 
     private fun buildViews() {
-        pageText = label(17f).apply { gravity = Gravity.END }
         remainingText = label(HEADER_TEXT_SP)
-        messageText = label(20f).apply { setPadding(dp(8), dp(24), 0, 0) }
-        list = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            if (mode == Mode.CONFLICT) addView(label(17f).apply {
-                // 予約できなかった番組は一覧に無いので、番組を文で示す
-                val target = if (targetId == 0) TextUtils.concat("${formatReservePeriod(conflictStart, conflictEnd)}の「", programName(intent.getStringExtra(EXTRA_NAME).orEmpty()), "」") else "選択中の予約"
-                text = TextUtils.concat(target, "と時間帯が重なる予約を表示しています。\n重複を解消するには、いずれかの予約を取り消してください。")
-                linePitch(22)
-                setPadding(dp(8), 0, 0, dp(8))
-            })
-            addView(messageText)
+        val note = if (mode != Mode.CONFLICT) null else label(17f).apply {
+            // 予約できなかった番組は一覧に無いので、番組を文で示す
+            val target = if (targetId == 0) TextUtils.concat("${formatReservePeriod(conflictStart, conflictEnd)}の「", programName(intent.getStringExtra(EXTRA_NAME).orEmpty()), "」") else "選択中の予約"
+            text = TextUtils.concat(target, "と時間帯が重なる予約を表示しています。\n重複を解消するには、いずれかの予約を取り消してください。")
+            linePitch(22)
+            setPadding(dp(8), 0, 0, dp(8))
         }
-        repeat(pageSize) {
-            val views = buildRow()
-            rowViews += views
-            list.addView(views.root)
-        }
-        val content = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            addView(list, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
-            addView(pageText, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
-        }
+        // 予約重複確認は上の文に番組名が入ると4行になる場合がある
+        val pageSize = if (mode == Mode.CONFLICT) 6 else 8
+        list = PagedList(this, pageSize, "予約がありません", ::buildRow, ::drawFocus, ::bindRow, note)
         val keys = if (mode == Mode.LIST) keyGuide(
             Key.OK to "決定", Key.REWIND to "前ページ", Key.FAST_FORWARD to "次ページ",
             Key.MENU to "サブメニュー", Key.BACK to "戻る",
@@ -304,8 +267,8 @@ class ReserveListActivity : AppCompatActivity() {
             }, FrameLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT, Gravity.CENTER_HORIZONTAL or Gravity.TOP))
         }
         // 2行の件数の1行目を画面名にそろえ、2行目は下に出す
-        setContentView(screen(header(title, remainingText).apply { gravity = Gravity.TOP }, content, keys))
-        messageText.showMessage("読み込み中")
+        setContentView(screen(header(title, remainingText).apply { gravity = Gravity.TOP }, list.view, keys))
+        list.showMessage("読み込み中")
     }
 
     private fun buildRow(): RowViews {
@@ -353,38 +316,33 @@ class ReserveListActivity : AppCompatActivity() {
     }
 
     private fun render() {
-        val page = cursor / pageSize
-        pageText.text = formatPage(cursor, rows.size, pageSize)
-        focus.set(cursor - page * pageSize, List(pageSize) { rows.getOrNull(page * pageSize + it)?.key }, animate = !keyRepeating)
-        val auto = rows.count { typeOf(it) == ReserveType.AUTO }
-        countText.text = "${rows.size - auto}\n$auto"
+        val auto = list.rows.count { typeOf(it) == ReserveType.AUTO }
+        countText.text = "${list.rows.size - auto}\n$auto"
         if (mode == Mode.WEEKLY) rules[targetId]?.let { titleText.text = "${mode.title}　${it.keyword}" }
-        if (rows.isEmpty()) messageText.showMessage("予約がありません") else messageText.visibility = View.GONE
-        rowViews.forEachIndexed { i, views ->
-            val row = rows.getOrNull(page * pageSize + i)
-            if (row == null) {
-                views.root.visibility = View.GONE
-                return@forEachIndexed
-            }
-            views.root.visibility = View.VISIBLE
-            views.bar.setBackgroundColor(if (mode == Mode.CONFLICT && row.reserve?.id == targetId) MARK_BLUE else 0xFF3C4044.toInt())
-            views.dateTime.text = TextUtils.concat(formatDateColored(row.startAt, "M月d日(E)"), "\n${formatTime(row.startAt)}～${formatTime(row.endAt)}")
-            views.channel.text = "地上D\n${channels[row.channelId]?.number.orEmpty()}"
-            views.name.text = programName(row.name)
-            val type = typeOf(row)
-            setMark(views.repeatMark, type.mark, MARK_BLUE)
-            val r = row.reserve
-            when {
-                r == null -> setMark(views.statusMark, "", MARK_BLUE)
-                r.isSkip -> setMark(views.statusMark, "実行切", MARK_GREY)
-                r.isConflict -> setMark(views.statusMark, "重複", MARK_RED)
-                else -> setMark(views.statusMark, "録画\n可能", MARK_BLUE)
-            }
-            when {
-                row.seriesEnd -> setMark(views.methodMark, "シリーズ\n終了", MARK_RED)
-                type == ReserveType.AUTO -> setMark(views.methodMark, "おまかせ\n予約", MARK_BLUE)
-                else -> setMark(views.methodMark, "番組\n予約", MARK_BLUE)
-            }
+        list.render()
+    }
+
+    private fun drawFocus(rowViews: List<RowViews>, values: FloatArray) =
+        rowViews.forEachIndexed { i, views -> views.root.setBackgroundColor(blendColor(ROW_COLOR, CURSOR_COLOR, values[i])) }
+
+    private fun bindRow(views: RowViews, row: Row) {
+        views.bar.setBackgroundColor(if (mode == Mode.CONFLICT && row.reserve?.id == targetId) MARK_BLUE else 0xFF3C4044.toInt())
+        views.dateTime.text = TextUtils.concat(formatDateColored(row.startAt, "M月d日(E)"), "\n${formatTime(row.startAt)}～${formatTime(row.endAt)}")
+        views.channel.text = "地上D\n${channels[row.channelId]?.number.orEmpty()}"
+        views.name.text = programName(row.name)
+        val type = typeOf(row)
+        setMark(views.repeatMark, type.mark, MARK_BLUE)
+        val r = row.reserve
+        when {
+            r == null -> setMark(views.statusMark, "", MARK_BLUE)
+            r.isSkip -> setMark(views.statusMark, "実行切", MARK_GREY)
+            r.isConflict -> setMark(views.statusMark, "重複", MARK_RED)
+            else -> setMark(views.statusMark, "録画\n可能", MARK_BLUE)
+        }
+        when {
+            row.seriesEnd -> setMark(views.methodMark, "シリーズ\n終了", MARK_RED)
+            type == ReserveType.AUTO -> setMark(views.methodMark, "おまかせ\n予約", MARK_BLUE)
+            else -> setMark(views.methodMark, "番組\n予約", MARK_BLUE)
         }
     }
 

@@ -65,6 +65,3 @@ fun formatRecordable(bytes: Long): String {
     val minutes = recordableMinutes(bytes)
     return "%d:%02d".format(minutes / 60, minutes % 60)
 }
-
-fun formatPage(cursor: Int, count: Int, pageSize: Int) =
-    "ページ %03d/%03d".format(cursor / pageSize + 1, ((count + pageSize - 1) / pageSize).coerceAtLeast(1))
