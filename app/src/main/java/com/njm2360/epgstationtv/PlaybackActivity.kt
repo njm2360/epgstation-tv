@@ -169,11 +169,24 @@ class PlaybackActivity : PlayerActivity() {
 
     private val repeatThrottle = KeyRepeatThrottle()
 
+    /** 早送り・早戻しのキーを最後に受け付けた時刻 */
+    private var trickKeyAt = 0L
+
+    /** 長押しで繰り返すのはスキップと早送り・早戻しだけ。再生・一時停止や再生バーの切り替えは単押しのみ */
+    private fun accept(event: KeyEvent) = when (event.keyCode) {
+        KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT -> repeatThrottle.accept(event)
+        KeyEvent.KEYCODE_MEDIA_FAST_FORWARD, KeyEvent.KEYCODE_MEDIA_REWIND -> {
+            // 端に着いて通常再生に戻った後と、次の番組の再生を始めた後は、押し続けていても早送り・早戻しを始めない
+            val accepted = event.repeatCount == 0 || (trickLevel != 0 && event.eventTime - trickKeyAt >= TRICK_REPEAT_MS)
+            if (accepted) trickKeyAt = event.eventTime
+            accepted
+        }
+        else -> event.repeatCount == 0
+    }
+
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         if (event.action != KeyEvent.ACTION_DOWN) return super.dispatchKeyEvent(event)
-        // 長押しで繰り返すのはスキップだけ。早送り・早戻しの段階と、再生・一時停止や再生バーの切り替えは単押しのみ
-        val skip = event.keyCode == KeyEvent.KEYCODE_DPAD_LEFT || event.keyCode == KeyEvent.KEYCODE_DPAD_RIGHT
-        if (if (skip) !repeatThrottle.accept(event) else event.repeatCount > 0) return true
+        if (!accept(event)) return true
         when (event.keyCode) {
             KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE ->
                 if (trickLevel != 0) setTrickLevel(0) else {
@@ -265,6 +278,7 @@ class PlaybackActivity : PlayerActivity() {
     private fun isStepping() = trickRate() !in 1f..MAX_SPEED
 
     private fun setTrickLevel(level: Int) {
+        if (level == trickLevel) return
         Log.i(TAG, "trick level $trickLevel -> $level")
         trickLevel = level
         handler.removeCallbacks(step)
@@ -407,6 +421,9 @@ class PlaybackActivity : PlayerActivity() {
         /** シークを繰り返す段でのコマ更新の最短間隔 */
         private const val FRAME_INTERVAL_MS = 400L
         private const val STEP_TIMEOUT_MS = 1_500L
+
+        /** 早送り・早戻しのキーを押し続けた場合に段を上げる間隔 */
+        private const val TRICK_REPEAT_MS = 500L
         private const val POLL_INTERVAL_MS = 5_000L
         private const val LATEST_MARGIN_MS = 5_000L
 

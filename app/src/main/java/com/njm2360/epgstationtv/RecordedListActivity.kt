@@ -12,6 +12,7 @@ import android.graphics.Typeface
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
+import android.os.SystemClock
 import android.text.TextUtils
 import android.util.LruCache
 import android.view.Gravity
@@ -120,6 +121,7 @@ class RecordedListActivity : AppCompatActivity() {
 
     /** 再生画面を開いてから戻るまでtrue */
     private var playing = false
+    private var resumedAt = 0L
 
     private lateinit var main: PagedList<Row, RowViews>
 
@@ -150,6 +152,7 @@ class RecordedListActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
+        resumedAt = SystemClock.uptimeMillis()
         if (playing) {
             // 続けて次の番組を再生した場合は、最後に再生した番組にカーソルを移す
             playing = false
@@ -258,6 +261,8 @@ class RecordedListActivity : AppCompatActivity() {
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         if (event.action != KeyEvent.ACTION_DOWN) return super.dispatchKeyEvent(event)
+        // 早送りのキーを押したまま最後まで再生して戻ると、押している間のリピートがこの画面に届く
+        if (event.repeatCount > 0 && event.downTime < resumedAt) return true
         if (!repeatThrottle.accept(event)) return true
         val pane = active
         if (pane.handleKey(event, ::onCursorMoved)) return true
