@@ -3,6 +3,7 @@ package com.njm2360.epgstationtv
 import android.app.Activity
 import android.content.Intent
 import android.graphics.Color
+import android.graphics.Region
 import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
 import android.os.Handler
@@ -28,6 +29,7 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.MediaSource
 import androidx.media3.ui.PlayerView
+import kotlin.math.roundToInt
 
 /** 録画の再生画面とテレビの視聴画面に共通の、映像・再生バー・音声と字幕の切り替え */
 @OptIn(UnstableApi::class)
@@ -84,7 +86,21 @@ abstract class PlayerActivity : AppCompatActivity() {
         setPadding(dp(8), dp(1), dp(8), dp(1))
     }
 
-    private fun buildTimeBar() = FrameLayout(this).apply {
+    /**
+     * ウィンドウのうちSurfaceViewの映像だけを表示する範囲（transparent region）は、レイアウト時のViewの位置で決まり、アニメーションでは更新されない。
+     * 上にずらして出し始めた位置で決まると下端が次のレイアウトまで表示されないので、ずらす前の位置を範囲から除く
+     */
+    private inner class TimeBar : FrameLayout(this@PlayerActivity) {
+        override fun gatherTransparentRegion(region: Region?): Boolean {
+            val opaque = super.gatherTransparentRegion(region)
+            val location = IntArray(2).also { getLocationInWindow(it) }
+            val top = location[1] - translationY.roundToInt()
+            region?.op(location[0], top, location[0] + width, top + height, Region.Op.DIFFERENCE)
+            return opaque
+        }
+    }
+
+    private fun buildTimeBar() = TimeBar().apply {
         background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(0xF2F4F5F6.toInt(), 0xF2C9CDD1.toInt()))
         setPadding(dp(32), dp(16), dp(32), dp(20))
         addView(buildTimeBarContent())
