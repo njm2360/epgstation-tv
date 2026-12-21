@@ -9,17 +9,19 @@ import android.view.KeyEvent
 import android.view.View
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
+import android.view.WindowManager
 import android.widget.LinearLayout
 import android.widget.ScrollView
 
 /**
- * 番組内容の画面。[reserve]は番組の現在の予約、[onReserve]はルールの曜日（0は1回だけの予約）を受け取る。
+ * 番組内容の画面。[reserve]は番組の現在の予約、[onWatch]は「今すぐ見る」で画面を閉じた後の処理、[onReserve]はルールの曜日（0は1回だけの予約）を受け取る。
  * 戻り値はボタンを予約状態と現在時刻に合わせる関数
  */
 fun Activity.showProgramDetail(
     p: Program,
     column: Column,
     reserve: () -> Reserve?,
+    onWatch: () -> Unit,
     onReserve: (Int) -> Unit,
     onEdit: (Reserve) -> Unit,
     onDismiss: () -> Unit,
@@ -38,10 +40,9 @@ fun Activity.showProgramDetail(
         setOnClickListener { action() }
     }
     val dialog = Dialog(this, android.R.style.Theme_NoTitleBar_Fullscreen)
-    // 放送の終わった番組でも、放送局の今の番組を映す
     val watchButton = button {
         dialog.dismiss()
-        LiveActivity.start(this, column.channelId)
+        onWatch()
     }.apply { text = "今すぐ見る" }
     val reserveButton = button {
         val r = reserve()
@@ -74,6 +75,8 @@ fun Activity.showProgramDetail(
         Key.UP_DOWN to "スクロール", Key.BACK to "戻る",
     )
     dialog.window?.setWindowAnimations(R.style.ScreenWindowAnimation)
+    // 全画面のDialogに隠れたActivityのFLAG_KEEP_SCREEN_ONは効かない。視聴中にスクリーンセーバーが始まらないように引き継ぐ
+    dialog.window?.addFlags(window.attributes.flags and WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
     dialog.setContentView(screen(header(screenTitle("番組内容")), panel, keyGuide(*keys.toTypedArray())))
     val refresh = {
         reserveButton.text = if (reserve() == null) "番組予約" else "予約修正"

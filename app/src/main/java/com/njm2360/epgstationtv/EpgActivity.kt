@@ -29,14 +29,13 @@ import java.util.Calendar
 class EpgActivity : AppCompatActivity() {
 
     private val worker = Worker(this, TAG)
+    private val reserveControl = ReserveControl(this, worker, onChange = ::showReserves, onLoad = ::loadRemaining)
     private val prefs by lazy { getSharedPreferences("epg", MODE_PRIVATE) }
 
     /** 表示内容。trueは「すべて」で、同じ局のサブチャンネルも並べる */
     private val showAll get() = prefs.getBoolean(KEY_ALL, false)
 
     private var columns = emptyList<Column>()
-    private var reserveList = emptyList<Reserve>()
-    private var rules = emptyMap<Int, Rule>()
     private var rangeStart = 0L
     private var rangeEnd = 0L
 
@@ -49,9 +48,6 @@ class EpgActivity : AppCompatActivity() {
     /** 1局表示に入る前の表示チャンネル数とカーソルの画面上の列。全局の表示に戻る時に使う */
     private lateinit var allMode: EpgGridView.Mode
     private var allSlot = 0
-
-    /** 開いている番組内容のボタンを予約状態と現在時刻に合わせる */
-    private var refreshDetail: (() -> Unit)? = null
 
     private lateinit var grid: EpgGridView
     private lateinit var root: LinearLayout
@@ -73,7 +69,7 @@ class EpgActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         // 予約一覧で変わった予約を反映する
-        if (columns.isNotEmpty()) worker.execute { loadReserves(null) }
+        if (columns.isNotEmpty()) worker.execute { reserveControl.load() }
         tick.run()
     }
 
@@ -86,7 +82,7 @@ class EpgActivity : AppCompatActivity() {
     private val tick = object : Runnable {
         override fun run() {
             if (columns.isNotEmpty()) dropEnded()
-            refreshDetail?.invoke()
+            reserveControl.refreshDetail?.invoke()
             grid.postDelayed(this, MINUTE - System.currentTimeMillis() % MINUTE)
         }
     }
@@ -129,7 +125,7 @@ class EpgActivity : AppCompatActivity() {
                     rangeStart = start
                     rangeEnd = newColumns.maxOf { it.programs.lastOrNull()?.endAt ?: start }
                     grid.columns = newColumns
-                    setReserves(newReserves, newRules)
+                    reserveControl.set(newReserves, newRules)
                     val now = System.currentTimeMillis()
                     grid.viewTop = start
                     grid.offset = 0
@@ -146,6 +142,10 @@ class EpgActivity : AppCompatActivity() {
         }
     }
 
+    private fun showReserves() {
+        grid.reserves = reserveControl.byProgram
+    }
+
     /** workerで呼ぶ */
     private fun loadLogos(columns: List<Column>) {
         val logos = Api.logos(columns)
@@ -155,66 +155,10 @@ class EpgActivity : AppCompatActivity() {
         }
     }
 
-    /** [conflictsBefore]がある場合は、新たに重複になった予約を知らせる。workerで呼ぶ */
-    private fun loadReserves(conflictsBefore: Set<Int>?) {
-        try {
-            val list = Api.reserves()
-            val newRules = Api.rules()
-            val available = Api.storageAvailableOrNull()
-            worker.post {
-                remainingText.showRemaining(available)
-                setReserves(list, newRules)
-                val conflict = list.firstOrNull { it.isConflict && conflictsBefore != null && it.id !in conflictsBefore }
-                if (conflict != null) showConflict(conflict)
-            }
-        } catch (e: Exception) {
-            worker.logError("reserves", e)
-        }
-    }
-
-    private fun setReserves(list: List<Reserve>, ruleList: List<Rule>) {
-        reserveList = list
-        rules = ruleList.associateBy { it.id }
-        // 同じ番組の重複予約（isOverlap）は録画されないので、マークには使わない
-        grid.reserves = list.filter { it.programId != null && !it.isOverlap }.associateBy { it.programId!! }
-        refreshDetail?.invoke()
-    }
-
-    private fun update(errorText: String, action: () -> Unit) {
-        val conflictsBefore = reserveList.filter { it.isConflict }.map { it.id }.toSet()
-        worker.update(errorText, action) { loadReserves(conflictsBefore) }
-    }
-
-    /** [week]はルールの曜日。0は1回だけの予約 */
-    private fun reserve(p: Program, week: Int = 0) {
-        val channelId = columns[grid.cursorColumn].channelId
-        update("予約できません") {
-            try {
-                if (week == 0) Api.addReserve(p.id) else addRepeatRule(channelId, p.name, p.startAt, p.endAt, week)
-            } catch (e: ReserveConflictException) {
-                worker.post { showRejectedConflict(p) }
-            }
-        }
-    }
-
-    private fun showRejectedConflict(p: Program) {
-        showMenu(
-            "予約重複",
-            listOf("はい" to { startActivity(ReserveListActivity.conflictIntent(this, p)) }, "いいえ" to {}),
-            message = "チューナーが空いていないため予約できません。\n予約重複確認画面を表示しますか？",
-        )
-    }
-
-    private fun editReserve(r: Reserve) = showReserveEdit(r, rules[r.ruleId]) { action ->
-        update("予約を変更できません", action)
-    }
-
-    private fun showConflict(r: Reserve) {
-        showMenu(
-            "予約重複",
-            listOf("はい" to { startActivity(ReserveListActivity.conflictIntent(this, r)) }, "いいえ" to {}),
-            message = "予約が重複しています。\n予約が実行されない場合があります。\n予約重複確認画面を表示しますか？",
-        )
+    /** workerで呼ぶ */
+    private fun loadRemaining() {
+        val available = Api.storageAvailableOrNull()
+        worker.post { remainingText.showRemaining(available) }
     }
 
     // ----カーソルと表示範囲----
@@ -235,8 +179,8 @@ class EpgActivity : AppCompatActivity() {
             KeyEvent.KEYCODE_BACK -> if (single) showAllChannels() else return super.dispatchKeyEvent(event)
             KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> cursorProgram()?.let { showDetail(it) }
             KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> cursorProgram()?.let { p ->
-                val r = grid.reserves[p.id]
-                if (r == null) reserve(p) else editReserve(r)
+                val r = reserveControl.byProgram[p.id]
+                if (r == null) reserveControl.reserve(p, columns[grid.cursorColumn].channelId) else reserveControl.edit(r)
             }
             KeyEvent.KEYCODE_MENU -> showSubmenu()
             else -> return super.dispatchKeyEvent(event)
@@ -415,14 +359,9 @@ class EpgActivity : AppCompatActivity() {
     // ----番組内容----
 
     private fun showDetail(p: Program) {
-        refreshDetail = showProgramDetail(
-            p,
-            columns[grid.cursorColumn],
-            reserve = { grid.reserves[p.id] },
-            onReserve = { week -> reserve(p, week) },
-            onEdit = ::editReserve,
-            onDismiss = { refreshDetail = null },
-        )
+        val column = columns[grid.cursorColumn]
+        // 放送の終わった番組でも、放送局の今の番組を映す
+        reserveControl.showDetail(p, column) { LiveActivity.start(this, column.channelId) }
     }
 
     // ----表示----

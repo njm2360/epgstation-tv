@@ -51,11 +51,11 @@ class LiveActivity : PlayerActivity() {
 
     // 番組情報の取得で選局を待たせないよう別スレッドにする
     private val scheduleWorker = Worker(this, TAG)
+    private val reserveControl = ReserveControl(this, scheduleWorker)
 
     /** 0は未定。前回の放送局も指定も無い場合は、番組情報を取得した後に先頭の放送局にする */
     private var channelId = 0L
     private var columns = emptyList<Column>()
-    private var reserves = emptyList<Reserve>()
     private var logos = emptyMap<Long, Bitmap>()
 
     private lateinit var logoView: ImageView
@@ -167,7 +167,7 @@ class LiveActivity : PlayerActivity() {
         select(next.channelId, SELECT_DELAY_MS)
     }
 
-    override fun submenuItems() = super.submenuItems() + listOf(
+    override fun submenuItems() = listOf("番組内容" to detailAction()) + super.submenuItems() + listOf(
         "3桁入力選局" to if (columns.isEmpty()) null else ::showNumberInput,
         "枝番選局" to columns.firstOrNull { it.channelId == channelId }?.let { { showBranches(it.networkId) } },
     )
@@ -198,7 +198,7 @@ class LiveActivity : PlayerActivity() {
             worker.post {
                 if (id != channelId || !isStarted) return@post
                 if (list == null) return@post fail(reason)
-                reserves = list
+                reserveControl.set(list)
                 val now = System.currentTimeMillis()
                 val recording = recordingReserves(now)
                 val started = recording.firstOrNull()?.takeIf { now < it.startAt + RECORDING_START_MS }
@@ -218,7 +218,7 @@ class LiveActivity : PlayerActivity() {
     }
 
     /** 録画中の予約。開始時刻の新しい順 */
-    private fun recordingReserves(now: Long) = reserves.filter { it.isRecordingAt(now) }.sortedByDescending { it.startAt }
+    private fun recordingReserves(now: Long) = reserveControl.reserves.filter { it.isRecordingAt(now) }.sortedByDescending { it.startAt }
 
     // ----番組情報----
 
@@ -234,9 +234,10 @@ class LiveActivity : PlayerActivity() {
             val now = System.currentTimeMillis()
             val newColumns = Api.schedules(now, now + SCHEDULE_SPAN_MS, all = true)
             val newReserves = Api.reserves()
+            val newRules = Api.rules()
             scheduleWorker.post {
                 columns = newColumns
-                reserves = newReserves
+                reserveControl.set(newReserves, newRules)
                 if (channelId == 0L && isStarted) columns.firstOrNull { it.isMain }?.let { select(it.channelId) }
             }
             if (logos.isEmpty()) {
@@ -269,6 +270,13 @@ class LiveActivity : PlayerActivity() {
             // 視聴中の放送局は選局し直さない。選局に失敗して映っていない場合は、同じ放送局でも選局し直す
             text to { if (column.channelId != channelId || failure != null) select(column.channelId) }
         }, focus = stations.indexOfFirst { it.channelId == channelId }.coerceAtLeast(0), widthDp = LIST_NAME_DP + LIST_PROGRAM_DP + 60, loop = true)
+    }
+
+    /** 視聴中の番組の番組内容を開く。視聴は続ける。番組情報が無い場合はnull */
+    private fun detailAction(): (() -> Unit)? {
+        val column = columns.firstOrNull { it.channelId == channelId } ?: return null
+        val program = column.programAt(System.currentTimeMillis()) ?: return null
+        return { reserveControl.showDetail(program, column, onWatch = {}) }
     }
 
     // ----番組情報の表示とキー----
@@ -367,8 +375,8 @@ class LiveActivity : PlayerActivity() {
         /** 番組情報の、放送局の欄の幅 */
         private const val STATION_DP = 100
 
-        /** キーのリピートの間隔（KeyRepeatThrottle）より長くする */
-        private const val SELECT_DELAY_MS = 300L
+        /** キーを続けて押す間隔より長くする。短いと途中の放送局の配信開始がEPGStationにたまり、最後の選局が時間切れになる */
+        private const val SELECT_DELAY_MS = 800L
 
         /** 視聴が切れた原因を録画とみなす、録画の開始時刻からの時間 */
         private const val RECORDING_START_MS = 60_000L
