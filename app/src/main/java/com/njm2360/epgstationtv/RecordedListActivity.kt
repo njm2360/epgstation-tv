@@ -40,7 +40,9 @@ class RecordedListActivity : AppCompatActivity() {
     /** 通常の行は1行の[compact]、カーソルの行は2行の[expanded]を出す。[marks]は両方に共通で、カーソルの行では2行目に置く */
     private class RowViews(
         override val root: LinearLayout,
-        val thumb: ImageView,
+        val thumb: View,
+        val image: ImageView,
+        val noImage: TextView,
         val marks: LinearLayout,
         val compact: View,
         val date: TextView,
@@ -430,9 +432,15 @@ class RecordedListActivity : AppCompatActivity() {
 
     private fun buildRow(): RowViews {
         fun divider() = View(this).apply { setBackgroundColor(0xFFFFFFFF.toInt()) }
-        val thumb = ImageView(this).apply {
-            scaleType = ImageView.ScaleType.CENTER_CROP
+        val image = ImageView(this).apply { scaleType = ImageView.ScaleType.CENTER_CROP }
+        val noImage = label(14f, Color.WHITE).apply {
+            background = rounded(Color.TRANSPARENT, 1, Color.WHITE)
+            setPadding(dp(4), dp(3), dp(4), dp(3))
+        }
+        val thumb = FrameLayout(this).apply {
             setBackgroundColor(0xFF3A3E42.toInt())
+            addView(image)
+            addView(noImage, FrameLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT, Gravity.CENTER))
         }
         fun nameLabel() = label(17f).apply {
             gravity = Gravity.CENTER_VERTICAL
@@ -479,7 +487,7 @@ class RecordedListActivity : AppCompatActivity() {
             addView(thumb, LinearLayout.LayoutParams(dp(66), dp(ROW_HEIGHT_DP)))
             addView(column, LinearLayout.LayoutParams(0, MATCH_PARENT, 1f))
         }
-        return RowViews(root, thumb, marks, compact, date, channel, name, expanded, expandedDate, expandedName, detail)
+        return RowViews(root, thumb, image, noImage, marks, compact, date, channel, name, expanded, expandedDate, expandedName, detail)
     }
 
     /** 読み込み前から同じ形で出す */
@@ -526,7 +534,7 @@ class RecordedListActivity : AppCompatActivity() {
         val isUnwatched = row.programs.any { !store.isWatched(it.id) }
         val isRecording = row.programs.any { it.isRecording }
         // 内容の変わらない行は作り直さない。作り直すとキーを受けたフレームが遅れる（RowFocus参照）
-        val content = listOf(row.key, isSelected, isUnwatched, isRecording, textMark, isLocked, row.programs.size, r.name, r.startAt, r.endAt, channelText(r), r.thumbnailId)
+        val content = listOf(row.key, isSelected, isUnwatched, isRecording, textMark, isLocked, row.programs.size, r.name, r.startAt, r.endAt, channelText(r), r.thumbnailId, r.isRecording)
         if (views.root.tag == content) return
         views.root.tag = content
         views.marks.removeAllViews()
@@ -554,7 +562,9 @@ class RecordedListActivity : AppCompatActivity() {
         views.name.text = name
         views.expandedName.text = name
         views.detail.text = "${channelText(r)}    開始時刻 ${formatTime(r.startAt)}    録画時間 ${formatLength(r)}" + if (row.isGroup) "    番組数 ${row.programs.size}" else ""
-        bindThumbnail(views.thumb, r.thumbnailId)
+        views.noImage.text = if (r.isRecording) "録画中" else "録画済"
+        views.noImage.visibility = if (r.thumbnailId == null) View.VISIBLE else View.GONE
+        bindThumbnail(views.image, r.thumbnailId)
     }
 
     private fun bindThumbnail(view: ImageView, thumbnailId: Int?) {
@@ -572,7 +582,7 @@ class RecordedListActivity : AppCompatActivity() {
                 loadingThumbnails.remove(thumbnailId)
                 if (bitmap == null) return@post
                 thumbnails.put(thumbnailId, bitmap)
-                (main.rowViews + group.rowViews).filter { it.thumb.tag == thumbnailId }.forEach { it.thumb.setImageBitmap(bitmap) }
+                (main.rowViews + group.rowViews).filter { it.image.tag == thumbnailId }.forEach { it.image.setImageBitmap(bitmap) }
             }
         }
     }
