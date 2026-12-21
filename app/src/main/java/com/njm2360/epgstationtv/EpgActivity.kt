@@ -198,6 +198,7 @@ class EpgActivity : AppCompatActivity() {
         if (index !in programs.indices) return
         grid.cursorIndex = index
         scrollTo(programs[index])
+        if (grid.isStripAtTop()) grid.viewTop = clampTop(grid.viewTop - HOUR)
         cursorTime = maxOf(programs[index].startAt, cursorTop)
         render()
     }
