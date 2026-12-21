@@ -105,8 +105,10 @@ private fun Context.confirmReserve(p: Program, detail: Dialog, onReserve: (Int) 
         detail.dismiss()
         onReserve(week)
     }
+    val single = "この番組だけを予約する" to { reserveAndClose(0) }
+    if (weeklyKeyword(p.name).isEmpty()) return showMenu("番組予約", listOf(single), message = "この番組は毎週予約できません。", horizontal = false)
     showMenu("番組予約", listOf(
-        "この番組だけを予約する" to { reserveAndClose(0) },
+        single,
         "毎週予約する" to { reserveAndClose(dayBit(p.startAt)) },
         "詳細設定へ" to { showReserveSettings("詳細設定", "予約を登録する", 0, dayBit(p.startAt)) { reserveAndClose(it) } },
     ), message = "この設定内容で番組予約しますか？", horizontal = false)

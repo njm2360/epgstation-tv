@@ -86,16 +86,16 @@ class Reserve(
     }
 }
 
-/** 条件はtimesの先頭だけを持つ。Web画面で作ったルールは放送局・時間帯が無いことがある */
-class Rule(
-    val id: Int,
-    val channelId: Long?,
-    val week: Int,
-    val startHour: Int?,
-    val rangeHours: Int?,
-    val keyword: String,
-    val enable: Boolean,
-)
+/** 番組の開始時刻の条件。[start]時から[range]時間に始まる番組と一致する。[week]は番組の開始日時の曜日 */
+data class RuleTime(val week: Int, val start: Int, val range: Int)
+
+/** 放送局が1つでないルールは[channelId]がnull。時刻指定のルールと、時間帯が無いルールは[times]が空 */
+class Rule(val id: Int, val channelId: Long?, val times: List<RuleTime>, val keyword: String, val enable: Boolean) {
+    val week get() = times.firstOrNull()?.week ?: 0
+
+    /** 毎週予約として登録した番組の開始時刻の時。アプリが作る毎週予約と形が違うルールはnull */
+    val repeatHour = if (channelId == null || keyword.isEmpty()) null else repeatHour(times)
+}
 
 class ReserveConflictException : IOException("reserve conflict")
 
@@ -198,14 +198,6 @@ object Api {
         }
     }
 
-    /** [startAt]から1日分。[startAt]に放送中の番組も含む */
-    fun programs(channelId: Long, startAt: Long): List<Program> {
-        val array = JSONArray(get("/schedules/$channelId?startAt=$startAt&days=1&isHalfWidth=true"))
-        if (array.length() == 0) return emptyList()
-        val programs = array.getJSONObject(0).getJSONArray("programs")
-        return (0 until programs.length()).map { parseProgram(programs.getJSONObject(it)) }
-    }
-
     /** 録画中の番組を含む。/recordedは録画中の番組を返さない。2つの取得の間に録画が終わった番組は両方に入るので、後に取得した/recordedの方を使う */
     fun recorded(): List<Recorded> {
         val recording = recordedList("/recording")
@@ -294,11 +286,13 @@ object Api {
     }
 
     /** 条件は[addRepeatRule]で決める */
-    fun addRule(channelId: Long, keyword: String, week: Int, startHour: Int, rangeHours: Int): Int {
+    fun addRule(channelId: Long, keyword: String, times: List<RuleTime>, minSeconds: Long): Int {
         val search = JSONObject()
             .put("channelIds", JSONArray().put(channelId))
-            .put("times", JSONArray().put(JSONObject().put("week", week).put("start", startHour).put("range", rangeHours)))
-        if (keyword.isNotEmpty()) search.put("keyword", keyword).put("name", true)
+            .put("times", timesJson(times))
+            .put("keyword", keyword)
+            .put("name", true)
+            .put("durationMin", minSeconds)
         val body = JSONObject()
             .put("isTimeSpecification", false)
             .put("searchOption", search)
@@ -311,13 +305,15 @@ object Api {
         change("PUT", "/rules/$id/disable")
     }
 
-    /** PUTはルール全体を置き換えるので、取得したルールの曜日だけ変えて送る */
-    fun setRuleWeek(id: Int, week: Int) {
+    /** PUTはルール全体を置き換えるので、取得したルールの時間帯だけ変えて送る */
+    fun setRuleTimes(id: Int, times: List<RuleTime>) {
         val rule = JSONObject(get("/rules/$id"))
-        val times = rule.getJSONObject("searchOption").getJSONArray("times")
-        for (i in 0 until times.length()) times.getJSONObject(i).put("week", week)
+        rule.getJSONObject("searchOption").put("times", timesJson(times))
         change("PUT", "/rules/$id", rule)
     }
+
+    private fun timesJson(times: List<RuleTime>) =
+        JSONArray(times.map { JSONObject().put("week", it.week).put("start", it.start).put("range", it.range) })
 
     fun rules(): List<Rule> {
         val rules = JSONObject(get("/rules?limit=10000")).getJSONArray("rules")
@@ -432,13 +428,13 @@ object Api {
 
     private fun parseRule(o: JSONObject): Rule {
         val search = o.getJSONObject("searchOption")
-        val time = search.optJSONArray("times")?.optJSONObject(0)
+        // 時刻指定のルールのstartとrangeは秒
+        val times = search.optJSONArray("times")?.takeUnless { o.getBoolean("isTimeSpecification") } ?: JSONArray()
         return Rule(
             id = o.getInt("id"),
-            channelId = search.optJSONArray("channelIds")?.takeIf { it.length() > 0 }?.getLong(0),
-            week = time?.optInt("week") ?: 0,
-            startHour = time?.intOrNull("start"),
-            rangeHours = time?.intOrNull("range"),
+            channelId = search.optJSONArray("channelIds")?.takeIf { it.length() == 1 }?.getLong(0),
+            times = (0 until times.length()).map { times.getJSONObject(it) }.filter { it.has("start") && it.has("range") }
+                .map { RuleTime(it.getInt("week"), it.getInt("start"), it.getInt("range")) },
             keyword = search.stringOrEmpty("keyword"),
             enable = o.getJSONObject("reserveOption").getBoolean("enable"),
         )
