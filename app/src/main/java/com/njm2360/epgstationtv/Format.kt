@@ -46,6 +46,12 @@ fun floorHour(ms: Long) = Calendar.getInstance().apply {
     set(Calendar.MILLISECOND, 0)
 }.timeInMillis
 
+/** その日の0時に切り捨てる */
+fun dayStart(ms: Long) = Calendar.getInstance().apply {
+    timeInMillis = floorHour(ms)
+    set(Calendar.HOUR_OF_DAY, 0)
+}.timeInMillis
+
 /** nullの場合は消す。10時間未満は赤 */
 fun TextView.showRemaining(bytes: Long?) {
     if (bytes == null) {

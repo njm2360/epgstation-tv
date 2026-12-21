@@ -55,8 +55,8 @@ class Program(
     val audioComponentType: Int?,
 )
 
-/** [number]は3桁のチャンネル番号 */
-class Channel(val name: String, val number: String)
+/** [number]は3桁のチャンネル番号。[isTv]はワンセグやデータ放送でないテレビサービス */
+class Channel(val name: String, val number: String, val isTv: Boolean)
 
 /** 番組表の1列。[networkId]は同じ局のサービスで共通。[programs]は開始時刻順。[isMain]は局を代表するサービス（ネットワーク内でserviceIdが最小のテレビサービス） */
 data class Column(val channelId: Long, val networkId: Int, val name: String, val number: String, val isMain: Boolean, val programs: List<Program>) {
@@ -94,16 +94,30 @@ class Reserve(
     }
 }
 
-/** 番組の開始時刻の条件。[start]時から[range]時間に始まる番組と一致する。[week]は番組の開始日時の曜日 */
+/** 番組の開始時刻の条件。[start]時から[range]時間に始まる番組と一致する。[week]は番組の開始日時の曜日。時刻指定のルールでは録画の開始時刻と長さで、単位は秒 */
 data class RuleTime(val week: Int, val start: Int, val range: Int)
 
-/** 放送局が1つでないルールは[channelId]がnull。時刻指定のルールと、時間帯が無いルールは[times]が空。[hasOtherConditions]は、アプリが作る毎週予約に無い検索条件があるか */
-class Rule(val id: Int, val channelId: Long?, val times: List<RuleTime>, val keyword: String, val enable: Boolean, hasOtherConditions: Boolean) {
+/** 放送局が1つでないルールは[channelId]がnull。時間帯が無いルールは[times]が空。[hasOtherConditions]は、アプリが作る毎週予約に無い検索条件があるか */
+class Rule(
+    val id: Int,
+    val channelId: Long?,
+    val times: List<RuleTime>,
+    val keyword: String,
+    val enable: Boolean,
+    isTimeSpecification: Boolean,
+    hasOtherConditions: Boolean,
+) {
     val week get() = times.firstOrNull()?.week ?: 0
 
-    /** 毎週予約として登録した番組の開始時刻の時。アプリが作る毎週予約と形が違うルールはnull */
-    val repeatHour = if (channelId == null || keyword.isEmpty() || hasOtherConditions) null else repeatHour(times)
+    /** 番組予約から毎週予約として登録した番組の開始時刻の時。アプリが作る毎週予約と形が違うルールはnull */
+    val repeatHour = if (isTimeSpecification || channelId == null || keyword.isEmpty() || hasOtherConditions) null else repeatHour(times)
+
+    /** 繰り返しの時間指定予約 */
+    val isTimeSlot = isTimeSpecification && channelId != null && times.size == 1 && week != 0
 }
+
+/** 時間指定予約の内容。[week]の0は1回だけの予約。毎週予約では[startAt]の日付を使わない */
+data class TimeSlot(val channelId: Long, val startAt: Long, val endAt: Long, val week: Int)
 
 class ReserveConflictException : IOException("reserve conflict")
 
@@ -202,7 +216,7 @@ object Api {
         val array = JSONArray(get("/channels"))
         return (0 until array.length()).associate {
             val c = array.getJSONObject(it)
-            c.getLong("id") to Channel(c.getString("halfWidthName"), channelNumber(c))
+            c.getLong("id") to Channel(c.getString("halfWidthName"), channelNumber(c), c.optInt("type") == 1)
         }
     }
 
@@ -281,10 +295,18 @@ object Api {
     // チューナーが足りない場合、録画中の番組の末尾と次の番組の冒頭のどちらかが欠ける。末尾が欠ける方にする
     private const val ALLOW_END_LACK = true
 
-    /** チューナーが空いていない番組は[ReserveConflictException]。EPGStationは500で応答し、本文のerrorsに理由を入れる */
-    fun addReserve(programId: Long) {
+    /** チューナーが空いていない番組は[ReserveConflictException] */
+    fun addReserve(programId: Long) = addReserve(JSONObject().put("programId", programId))
+
+    /** 1回だけの時間指定予約。[name]は予約一覧に出す名前で、録画の番組名はEPGStationが開始時刻の番組から付ける。チューナーが空いていない場合は[ReserveConflictException] */
+    fun addReserve(slot: TimeSlot, name: String) = addReserve(
+        JSONObject().put("timeSpecifiedOption", JSONObject().put("name", name).put("channelId", slot.channelId).put("startAt", slot.startAt).put("endAt", slot.endAt)),
+    )
+
+    /** EPGStationは500で応答し、本文のerrorsに理由を入れる */
+    private fun addReserve(option: JSONObject) {
         try {
-            change("POST", "/reserves", JSONObject().put("programId", programId).put("allowEndLack", ALLOW_END_LACK))
+            change("POST", "/reserves", option.put("allowEndLack", ALLOW_END_LACK))
         } catch (e: HttpException) {
             throw if ("ReservationManageModelAddReserveConflict" in e.body) ReserveConflictException() else e
         }
@@ -308,8 +330,15 @@ object Api {
             .put("keyword", keyword)
             .put("name", true)
             .put("durationMin", minSeconds)
+        return addRule(isTimeSpecification = false, search)
+    }
+
+    /** 繰り返しの時間指定予約。[name]は予約一覧に出す名前 */
+    fun addRule(slot: TimeSlot, name: String) = addRule(isTimeSpecification = true, slotSearch(slot, name))
+
+    private fun addRule(isTimeSpecification: Boolean, search: JSONObject): Int {
         val body = JSONObject()
-            .put("isTimeSpecification", false)
+            .put("isTimeSpecification", isTimeSpecification)
             .put("searchOption", search)
             .put("reserveOption", JSONObject().put("enable", true).put("allowEndLack", ALLOW_END_LACK).put("avoidDuplicate", false))
         return JSONObject(change("POST", "/rules", body)).getInt("ruleId")
@@ -329,6 +358,17 @@ object Api {
         val rule = JSONObject(get("/rules/$id"))
         rule.getJSONObject("searchOption").put("times", timesJson(times))
         change("PUT", "/rules/$id", rule)
+    }
+
+    /** 番組で探すルールも時間指定予約に変わる */
+    fun setRuleSlot(id: Int, slot: TimeSlot, name: String) {
+        val rule = JSONObject(get("/rules/$id")).put("isTimeSpecification", true).put("searchOption", slotSearch(slot, name))
+        change("PUT", "/rules/$id", rule)
+    }
+
+    private fun slotSearch(slot: TimeSlot, name: String): JSONObject {
+        val time = RuleTime(slot.week, ((slot.startAt - dayStart(slot.startAt)) / 1000).toInt(), ((slot.endAt - slot.startAt) / 1000).toInt())
+        return JSONObject().put("keyword", name).put("channelIds", JSONArray().put(slot.channelId)).put("times", timesJson(listOf(time)))
     }
 
     private fun timesJson(times: List<RuleTime>) =
@@ -449,8 +489,7 @@ object Api {
 
     private fun parseRule(o: JSONObject): Rule {
         val search = o.getJSONObject("searchOption")
-        // 時刻指定のルールのstartとrangeは秒
-        val times = search.optJSONArray("times")?.takeUnless { o.getBoolean("isTimeSpecification") } ?: JSONArray()
+        val times = search.optJSONArray("times") ?: JSONArray()
         return Rule(
             id = o.getInt("id"),
             channelId = search.optJSONArray("channelIds")?.takeIf { it.length() == 1 }?.getLong(0),
@@ -458,6 +497,7 @@ object Api {
                 .map { RuleTime(it.getInt("week"), it.getInt("start"), it.getInt("range")) },
             keyword = search.stringOrEmpty("keyword"),
             enable = o.getJSONObject("reserveOption").getBoolean("enable"),
+            isTimeSpecification = o.getBoolean("isTimeSpecification"),
             hasOtherConditions = listOf("keyRegExp", "description", "extended", "isFree").any { search.optBoolean(it) } ||
                 listOf("genres", "searchPeriods").any { (search.optJSONArray(it)?.length() ?: 0) > 0 } ||
                 search.stringOrEmpty("ignoreKeyword").isNotEmpty() || !search.isNull("durationMax"),

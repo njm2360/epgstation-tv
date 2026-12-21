@@ -64,16 +64,20 @@ class ReserveControl(
     }
 
     /** [week]はルールの曜日。0は1回だけの予約 */
-    fun reserve(p: Program, channelId: Long, week: Int = 0) = update("予約できません") {
+    fun reserve(p: Program, channelId: Long, week: Int = 0) = register {
         try {
             if (week == 0) Api.addReserve(p.id) else addRepeatRule(channelId, p.name, p.startAt, p.endAt, week)
         } catch (e: ReserveConflictException) {
             throw RefusedReserveException(p.name, p.startAt, p.endAt, p.id)
         }
+    }
+
+    private fun register(action: () -> Unit) = update("予約できません") {
+        action()
         worker.post { Toast.makeText(activity, "予約しました", Toast.LENGTH_LONG).show() }
     }
 
-    fun edit(r: Reserve) = activity.showReserveEdit(r, rules[r.ruleId]) { action ->
+    fun edit(r: Reserve) = activity.showReserveEdit(r, rules[r.ruleId], worker) { action ->
         update("予約を変更できません", action)
     }
 
@@ -88,6 +92,7 @@ class ReserveControl(
             reserve = { byProgram[p.id] },
             onWatch = onWatch,
             onReserve = { week -> reserve(p, column.channelId, week) },
+            onTimeReserve = { done -> activity.showTimeReserve(TimeSlot(column.channelId, p.startAt, p.endAt, 0), null, null, worker, ::register, done) },
             onEdit = ::edit,
             onDismiss = { refreshDetail = null },
         )

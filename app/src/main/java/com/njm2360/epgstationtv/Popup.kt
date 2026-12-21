@@ -119,14 +119,14 @@ private fun LinearLayout.setLoop() {
     link(items.last(), KeyEvent.KEYCODE_DPAD_DOWN, items.first())
 }
 
-/** 左右キーで[onSide]に-1・1を渡す。左右キーではフォーカスを動かさない */
-private fun View.setOnSideKey(onSide: (Int) -> Unit) = setOnKeyListener { _, keyCode, event ->
+/** 左右キーで[onSide]に-1・1と、長押しのリピートかを渡す。左右キーではフォーカスを動かさない */
+private fun View.setOnSideKey(onSide: (Int, Boolean) -> Unit) = setOnKeyListener { _, keyCode, event ->
     val delta = when (keyCode) {
         KeyEvent.KEYCODE_DPAD_LEFT -> -1
         KeyEvent.KEYCODE_DPAD_RIGHT -> 1
         else -> return@setOnKeyListener false
     }
-    if (event.action == KeyEvent.ACTION_DOWN) onSide(delta)
+    if (event.action == KeyEvent.ACTION_DOWN) onSide(delta, event.repeatCount > 0)
     true
 }
 
@@ -164,7 +164,7 @@ private fun Context.adjustView(row: AdjustRow) = LinearLayout(this).apply {
         right.visibility = if (row.canMove(1)) View.VISIBLE else View.INVISIBLE
     }
     row.refresh()
-    setOnSideKey { delta ->
+    setOnSideKey { delta, _ ->
         if (row.canMove(delta)) {
             row.move(delta)
             row.refresh()
@@ -257,26 +257,26 @@ fun Context.showMenu(
     (adjustView ?: (views.drop(focus) + views).firstOrNull { it.isFocusable })?.requestFocus()
 }
 
-/** [choices]がある場合は選択肢を並べ、[value]と同じものを塗る。[value]が空の場合は値の枠を描かない。[side]は左右キーで-1・1を受け取る */
-class SettingRow(val label: String, val value: () -> String, val choices: List<String>? = null, val side: ((Int) -> Unit)? = null)
+/** [choices]がある場合は選択肢を並べ、[value]と同じものを塗る。[value]が空の場合は値の枠を描かない。[side]は左右キーで-1・1を受け取る。長押しのリピートは[repeatSide]が受け取る */
+class SettingRow(
+    val label: String,
+    val value: () -> CharSequence,
+    val choices: List<String>? = null,
+    val repeatSide: ((Int) -> Unit)? = null,
+    val side: ((Int) -> Unit)? = null,
+)
 
-/** [onEnter]は項目の位置（[button]がある場合は[button]が0）を受け取り、trueで閉じる。戻り値は行の表示を更新する関数 */
-fun Context.showSettings(title: String, button: String?, rows: List<SettingRow>, onEnter: (Int) -> Boolean): () -> Unit {
+/** [onEnter]は項目の位置（[button]は先頭、[buttonLast]の場合は末尾）を受け取り、trueで閉じる。[valueDp]は値の欄の幅。戻り値は行の表示を更新する関数 */
+fun Context.showSettings(title: String, button: String?, rows: List<SettingRow>, buttonLast: Boolean = false, valueDp: Int = 220, onEnter: (Int) -> Boolean): () -> Unit {
     val list = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL
         setPadding(dp(12), dp(10), dp(12), 0)
     }
     val keys = popupKeys(Key.UP_DOWN).toMutableList()
     if (rows.any { it.side != null }) keys.add(1, Key.LEFT_RIGHT to "設定変更")
-    val dialog = popup(title, list, 460, keys)
+    val dialog = popup(title, list, 240 + valueDp, keys)
     val views = mutableListOf<View>()
     var refresh = {}
-    if (button != null) views += label(17f).apply {
-        text = button
-        gravity = Gravity.CENTER
-        background = cursorBackground(0xFFFFFFFF.toInt())
-        setPadding(dp(16), dp(8), dp(16), dp(8))
-    }
     val refreshers = rows.map { row ->
         val cells = (row.choices ?: listOf("")).map {
             label(17f).apply {
@@ -291,9 +291,9 @@ fun Context.showSettings(title: String, button: String?, rows: List<SettingRow>,
             background = cursorBackground(ROW_COLOR)
             setPadding(dp(16), dp(6), dp(8), dp(6))
             addView(label(17f).apply { text = row.label }, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
-            cells.forEach { addView(it, LinearLayout.LayoutParams(dp(220) / cells.size, WRAP_CONTENT)) }
-            setOnSideKey { delta ->
-                row.side?.invoke(delta)
+            cells.forEach { addView(it, LinearLayout.LayoutParams(dp(valueDp) / cells.size, WRAP_CONTENT)) }
+            setOnSideKey { delta, isRepeat ->
+                (row.repeatSide?.takeIf { isRepeat } ?: row.side)?.invoke(delta)
                 refresh()
             }
         }
@@ -310,10 +310,18 @@ fun Context.showSettings(title: String, button: String?, rows: List<SettingRow>,
         update
     }
     refresh = { refreshers.forEach { it() } }
+    if (button != null) views.add(if (buttonLast) views.size else 0, label(17f).apply {
+        text = button
+        gravity = Gravity.CENTER
+        background = cursorBackground(0xFFFFFFFF.toInt())
+        setPadding(dp(16), dp(8), dp(16), dp(8))
+    })
+    // ボタンと行の間は、行どうしの間より広げる
+    val gapAfter = if (button == null) -1 else if (buttonLast) views.size - 2 else 0
     views.forEachIndexed { i, view ->
         view.isFocusable = true
         view.setOnClickListener { if (onEnter(i)) dialog.dismiss() }
-        list.addView(view, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { bottomMargin = dp(if (i == 0 && button != null) 12 else 3) })
+        list.addView(view, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { bottomMargin = dp(if (i == gapAfter) 12 else 3) })
     }
     refresh()
     dialog.show()

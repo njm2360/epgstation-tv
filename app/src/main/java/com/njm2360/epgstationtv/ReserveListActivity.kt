@@ -136,7 +136,8 @@ class ReserveListActivity : AppCompatActivity() {
         // reservesは開始日時順なので、ルールごとの先頭が次の回
         val byRule = repeat.groupBy { it.ruleId }
         val nextRows = byRule.values.map { Row(it, repeatRule(it.first())!!) }
-        val emptyRows = rules.values.filter { it.enable && ReserveType.of(it).isRepeat && it.id !in byRule }.map { emptyRuleRow(it) }
+        // EPGStationは時刻指定のルールの予約を番組表と関係なく作るので、0件になるのは番組で探す毎週予約だけ
+        val emptyRows = rules.values.filter { it.enable && it.repeatHour != null && it.id !in byRule }.map { emptyRuleRow(it) }
         return (emptyRows + nextRows + others.map { Row(it) }).sortedBy { it.startAt }
     }
 
@@ -189,22 +190,22 @@ class ReserveListActivity : AppCompatActivity() {
         val rule = row.repeatRule
         val r = row.reserve
         val run = ::update
+        val change = changeAction(r, rule ?: rules[r?.ruleId], worker, run)
         val stop = r?.takeIf { it.isRecordingAt(System.currentTimeMillis()) }?.let { stopItem(it, run) }
         if (rule != null) return showMenu(null, listOf(
-            stop ?: ("修正" to { showReserveChange(r, rule, run) }),
+            stop ?: ("修正" to change!!),
             "毎週一覧" to { startActivity(screenIntent(this, Mode.WEEKLY, rule.id)) },
         ))
         r!!
         when {
-            mode == Mode.LIST && r.ruleId == null && canChange(r, null) -> showMenu(null, listOf(stop ?: ("修正" to { showReserveChange(r, null, run) })))
-            mode == Mode.LIST -> showReserveEdit(r, rules[r.ruleId], run)
+            mode == Mode.LIST && change != null -> showMenu(null, listOf(stop ?: ("修正" to change)))
+            mode == Mode.LIST -> showReserveEdit(r, rules[r.ruleId], worker, run)
             mode == Mode.WEEKLY && r.isConflict -> startActivity(conflictIntent(this, r))
             mode == Mode.WEEKLY -> showMenu(null, listOf(stop ?: skipItem(r, run)))
             else -> {
                 val type = typeOf(row)
-                val rule = rules[r.ruleId]
                 showMenu("予約修正", if (stop != null) listOf(stop) else listOfNotNull(
-                    ("修正" to { showReserveChange(r, rule, run) }).takeIf { canChange(r, rule) },
+                    change?.let { "修正" to it },
                     ("取り消し" to { confirmCancel(r.name) { update { Api.deleteReserve(r.id) } } }).takeUnless { r.isSkip || type == ReserveType.AUTO },
                     r.ruleId?.let { skipItem(r, run) },
                 ), message = reserveSummary(r, type))

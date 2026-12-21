@@ -25,7 +25,7 @@ enum class ReserveType(val mark: String, val phrase: String) {
 
     companion object {
         fun of(rule: Rule) = when {
-            rule.repeatHour == null -> AUTO
+            rule.repeatHour == null && !rule.isTimeSlot -> AUTO
             rule.week == WEEK_EVERYDAY -> EVERYDAY
             rule.week == WEEK_MON_FRI -> MON_FRI
             rule.week == WEEK_MON_SAT -> MON_SAT
@@ -41,11 +41,19 @@ enum class ReserveType(val mark: String, val phrase: String) {
 /** チューナーが空いていないため断られた予約。[programId]は予約重複確認で予約し直す番組で、0は予約し直さない */
 class RefusedReserveException(val name: String, val startAt: Long, val endAt: Long, val programId: Long = 0) : Exception("reserve refused: $name")
 
-/** 毎週予約設定を変えられる。時間指定予約は番組を持たないので、番組名で探す毎週予約に変えられない。[rule]は予約のルール */
-fun canChange(r: Reserve, rule: Rule?) = if (r.ruleId == null) r.programId != null && weeklyKeyword(r.name).isNotEmpty() else rule != null && ReserveType.of(rule).isRepeat
+/** 番組の予約で、毎週予約設定を変えられる。[r]と[rule]は[changeAction]と同じ */
+private fun canChange(r: Reserve?, rule: Rule?) =
+    if (rule != null) rule.repeatHour != null else r!!.ruleId == null && r.programId != null && weeklyKeyword(r.name).isNotEmpty()
+
+/** 予約の「修正」で開く画面。[r]は予約が0件の毎週予約ではnull、[rule]はルールの予約だけ。アプリで修正できない予約の場合はnull */
+fun Context.changeAction(r: Reserve?, rule: Rule?, worker: Worker, run: (() -> Unit) -> Unit): (() -> Unit)? = when {
+    canChange(r, rule) -> ({ showReserveChange(r, rule, worker, run) })
+    r != null && (rule?.isTimeSlot ?: (r.ruleId == null && r.programId == null)) -> ({ showTimeReserve(timeSlot(r, rule), r, rule, worker, run) })
+    else -> null
+}
 
 /** [run]は選んだ操作を実行して画面を読み直す */
-fun Context.showReserveEdit(r: Reserve, rule: Rule?, run: (() -> Unit) -> Unit) {
+fun Context.showReserveEdit(r: Reserve, rule: Rule?, worker: Worker, run: (() -> Unit) -> Unit) {
     val type = ReserveType.of(r, rule)
     if (r.isRecordingAt(System.currentTimeMillis())) return showMenu("予約修正", listOf(stopItem(r, run)), message = reserveSummary(r, type), horizontal = false)
     if (type == ReserveType.AUTO) return showMenu(
@@ -61,8 +69,8 @@ fun Context.showReserveEdit(r: Reserve, rule: Rule?, run: (() -> Unit) -> Unit) 
         )
         // 番組の曜日を含まない毎週予約では、選んだ番組が録画されない
         weeks.filter { (to, week) -> to != type && (week == 0 || week and day != 0) }.forEach { (to, week) -> items += "${to.phrase}に修正する" to { run { changeReserve(r, rule, week) } } }
-        items += "詳細設定する" to { showReserveChange(r, rule, run) }
     }
+    changeAction(r, rule, worker, run)?.let { items += "詳細設定する" to it }
     showMenu("予約修正", items, message = TextUtils.concat(reserveSummary(r, type), "\n予約を取り消すか修正方法を選んでください。"), horizontal = false, gapAfter = 0)
 }
 
@@ -92,12 +100,13 @@ fun cancelName(name: String, type: ReserveType, rule: Rule?) =
 fun reserveSummary(r: Reserve, type: ReserveType): CharSequence =
     TextUtils.concat("${formatReservePeriod(r.startAt, r.endAt)}の${type.phrase}です。\n", programName(r.name))
 
-/** [r]は予約が0件の毎週予約ではnull、[rule]は手動の予約ではnull。[canChange]の予約で呼ぶ */
-fun Context.showReserveChange(r: Reserve?, rule: Rule?, run: (() -> Unit) -> Unit) {
+/** [canChange]の予約で呼ぶ */
+private fun Context.showReserveChange(r: Reserve?, rule: Rule?, worker: Worker, run: (() -> Unit) -> Unit) {
     val before = rule?.week ?: 0
     // 予約が0件の毎週予約は番組が無いので、ルールの最初の曜日を「毎週同じ曜日」にする
     val sameDay = r?.let { dayBit(it.startAt) } ?: WEEK_ROWS.first { before and it.second != 0 }.second
-    showReserveSettings("設定変更", "修正を反映する", before, sameDay) { week ->
+    val timeReserve = r?.let { { showTimeReserve(timeSlot(it, rule), it, rule, worker, run) } }
+    showReserveSettings("設定変更", "修正を反映する", before, sameDay, timeReserve) { week ->
         if (week != before) run { changeReserve(r, rule, week) }
     }
 }
@@ -112,7 +121,7 @@ private fun changeReserve(r: Reserve?, rule: Rule?, week: Int) {
             throw RefusedReserveException(r!!.name, r.startAt, r.endAt)
         }
         else -> {
-            val before = ruleReserves(rule.id).map { it.id }.toSet()
+            val before = ruleReserveIds(rule.id)
             Api.setRuleTimes(rule.id, repeatTimes(week, rule.repeatHour!!))
             settleRule(rule.id, before)
         }
@@ -120,7 +129,7 @@ private fun changeReserve(r: Reserve?, rule: Rule?, week: Int) {
 }
 
 /** ルールを無効にして1回だけの予約を[add]する。EPGStationは有効なルールの予約がある番組へのPOST /reservesを拒否するので、ルールを先に無効にする */
-private fun replaceRule(rule: Rule, add: () -> Unit) {
+fun replaceRule(rule: Rule, add: () -> Unit) {
     Api.disableRule(rule.id)
     try {
         add()
@@ -133,21 +142,26 @@ private fun replaceRule(rule: Rule, add: () -> Unit) {
     }
 }
 
-/** [week]の0は1回だけの予約。[sameDay]は「毎週同じ曜日」のビット。[apply]は先頭のボタンで曜日を受け取る */
-fun Context.showReserveSettings(title: String, button: String, week: Int, sameDay: Int, apply: (Int) -> Unit) {
+/** [week]の0は1回だけの予約。[sameDay]は「毎週同じ曜日」のビット。[timeReserve]は時間指定予約の画面を開く。元にする番組が無い場合はnull。[apply]は先頭のボタンで曜日を受け取る */
+fun Context.showReserveSettings(title: String, button: String, week: Int, sameDay: Int, timeReserve: (() -> Unit)?, apply: (Int) -> Unit) {
     var current = week
     var refresh = {}
-    refresh = showSettings(title, button, listOf(SettingRow("毎週予約設定", { weekLabel(current, sameDay) }))) { index ->
-        if (index == 0) apply(current) else showWeekSetting(current, sameDay) {
-            current = it
-            refresh()
+    val rows = listOfNotNull(SettingRow("毎週予約設定", { weekLabel(current, sameDay) }), timeReserve?.let { SettingRow("時間指定予約へ", { "" }) })
+    refresh = showSettings(title, button, rows) { index ->
+        when (index) {
+            0 -> apply(current)
+            1 -> showWeekSetting(current, sameDay) {
+                current = it
+                refresh()
+            }
+            else -> timeReserve!!()
         }
-        index == 0
+        index != 1
     }
 }
 
 /** 決定で[done]に曜日を渡す */
-private fun Context.showWeekSetting(week: Int, sameDay: Int, done: (Int) -> Unit) {
+fun Context.showWeekSetting(week: Int, sameDay: Int, done: (Int) -> Unit) {
     var current = week
     val cycle = listOf(0, sameDay, WEEK_MON_FRI, WEEK_MON_SAT, WEEK_EVERYDAY)
     val first = SettingRow("毎週予約", { "◀　${weekLabel(current, sameDay)}　▶" }) { delta ->
@@ -169,7 +183,7 @@ private fun Context.showWeekSetting(week: Int, sameDay: Int, done: (Int) -> Unit
 private val WEEK_ROWS = "月火水木金土日".mapIndexed { i, c -> c.toString() to (1 shl (i + 1) % 7) }
 
 /** [sameDay]と一致する1日だけの曜日は「毎週(月)」の形 */
-private fun weekLabel(week: Int, sameDay: Int) = when (week) {
+fun weekLabel(week: Int, sameDay: Int) = when (week) {
     0 -> "しない"
     sameDay -> "毎週(${WEEK_ROWS.first { it.second == sameDay }.first})"
     WEEK_MON_FRI -> "毎週(月)～(金)"
@@ -216,13 +230,13 @@ fun addRepeatRule(channelId: Long, name: String, startAt: Long, endAt: Long, wee
     settleRule(Api.addRule(channelId, weeklyKeyword(name), repeatTimes(week, startHour), minSeconds), emptySet())
 }
 
-private fun ruleReserves(ruleId: Int) = Api.reserves().filter { it.ruleId == ruleId }
+fun ruleReserveIds(ruleId: Int) = Api.reserves().filter { it.ruleId == ruleId }.map { it.id }.toSet()
 
 /**
  * ルールの予約が揃うまで待ち、同じ番組の1回だけの予約を消す。[before]はルールを変える前の予約のID。別スレッドで呼ぶ。
  * EPGStationはルールを変える要求の応答後にルールの予約を作り直す。1回だけの予約とルールの予約が同じ番組にあると二重に録画する
  */
-private fun settleRule(ruleId: Int, before: Set<Int>) {
+fun settleRule(ruleId: Int, before: Set<Int>) {
     for (i in 1..RULE_WAIT_TRIES) {
         val reserves = Api.reserves()
         val added = reserves.filter { it.ruleId == ruleId }

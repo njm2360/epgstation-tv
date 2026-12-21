@@ -14,7 +14,7 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 
 /**
- * 番組内容の画面。[reserve]は番組の現在の予約、[onWatch]は「今すぐ見る」で画面を閉じた後の処理、[onReserve]はルールの曜日（0は1回だけの予約）を受け取る。
+ * 番組内容の画面。[reserve]は番組の現在の予約、[onWatch]は「今すぐ見る」で画面を閉じた後の処理、[onReserve]はルールの曜日（0は1回だけの予約）を受け取る。[onTimeReserve]は時間指定予約の画面を開き、登録した時に受け取った関数を呼ぶ。
  * 戻り値はボタンを予約状態と現在時刻に合わせる関数
  */
 fun Activity.showProgramDetail(
@@ -23,6 +23,7 @@ fun Activity.showProgramDetail(
     reserve: () -> Reserve?,
     onWatch: () -> Unit,
     onReserve: (Int) -> Unit,
+    onTimeReserve: (() -> Unit) -> Unit,
     onEdit: (Reserve) -> Unit,
     onDismiss: () -> Unit,
 ): () -> Unit {
@@ -46,7 +47,7 @@ fun Activity.showProgramDetail(
     }.apply { text = "今すぐ見る" }
     val reserveButton = button {
         val r = reserve()
-        if (r == null) confirmReserve(p, dialog, onReserve) else onEdit(r)
+        if (r == null) confirmReserve(p, dialog, onReserve, onTimeReserve) else onEdit(r)
     }.apply { setSelectable(true) }
     val buttons = LinearLayout(this).apply {
         listOf(watchButton, reserveButton).forEach {
@@ -100,7 +101,7 @@ fun Activity.showProgramDetail(
     return refresh
 }
 
-private fun Context.confirmReserve(p: Program, detail: Dialog, onReserve: (Int) -> Unit) {
+private fun Context.confirmReserve(p: Program, detail: Dialog, onReserve: (Int) -> Unit, onTimeReserve: (() -> Unit) -> Unit) {
     fun reserveAndClose(week: Int) {
         detail.dismiss()
         onReserve(week)
@@ -110,7 +111,7 @@ private fun Context.confirmReserve(p: Program, detail: Dialog, onReserve: (Int) 
     showMenu("番組予約", listOf(
         single,
         "毎週予約する" to { reserveAndClose(dayBit(p.startAt)) },
-        "詳細設定へ" to { showReserveSettings("詳細設定", "予約を登録する", 0, dayBit(p.startAt)) { reserveAndClose(it) } },
+        "詳細設定へ" to { showReserveSettings("詳細設定", "予約を登録する", 0, dayBit(p.startAt), { onTimeReserve(detail::dismiss) }) { reserveAndClose(it) } },
     ), message = "この設定内容で番組予約しますか？", horizontal = false)
 }
 

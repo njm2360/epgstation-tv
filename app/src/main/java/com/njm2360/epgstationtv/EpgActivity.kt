@@ -24,7 +24,6 @@ import com.njm2360.epgstationtv.EpgGridView.Companion.DAY_MODES
 import com.njm2360.epgstationtv.EpgGridView.Companion.HOUR
 import com.njm2360.epgstationtv.EpgGridView.Companion.MODES
 import java.io.IOException
-import java.util.Calendar
 
 class EpgActivity : AppCompatActivity() {
 
@@ -491,11 +490,6 @@ class EpgActivity : AppCompatActivity() {
         } ?: ""
         grid.update()
     }
-
-    private fun dayStart(ms: Long) = Calendar.getInstance().apply {
-        timeInMillis = floorHour(ms)
-        set(Calendar.HOUR_OF_DAY, 0)
-    }.timeInMillis
 
     companion object {
         private const val TAG = "Epg"
