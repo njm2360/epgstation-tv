@@ -184,7 +184,10 @@ class LiveActivity : PlayerActivity() {
         select(next.channelId, SELECT_DELAY_MS)
     }
 
-    override fun submenuItems() = bmlItems() + listOf("番組内容" to detailAction()) + super.submenuItems() + listOf(
+    override fun submenuItems() = bmlItems() + listOf(
+        "番組内容" to detailAction(),
+        recordItem(),
+    ) + super.submenuItems() + listOf(
         "3桁入力選局" to if (columns.isEmpty()) null else ::showNumberInput,
         "枝番選局" to columns.firstOrNull { it.channelId == channelId }?.let { { showBranches(it.networkId) } },
     )
@@ -236,6 +239,9 @@ class LiveActivity : PlayerActivity() {
 
     /** 録画中の予約。開始時刻の新しい順 */
     private fun recordingReserves(now: Long) = reserveControl.reserves.filter { it.isRecordingAt(now) }.sortedByDescending { it.startAt }
+
+    /** 視聴中の放送局の録画中の予約。前後の番組の予約が重なる間は、先に始まった予約 */
+    private fun recordingReserve(now: Long) = recordingReserves(now).lastOrNull { it.channelId == channelId }
 
     // ----データ放送----
 
@@ -380,6 +386,28 @@ class LiveActivity : PlayerActivity() {
         return { reserveControl.showDetail(program, column, onWatch = {}) }
     }
 
+    // ----視聴中の番組の録画----
+
+    /** 視聴中の番組を録画する項目。録画中の場合は停止する項目。番組情報が無い場合は選べない */
+    private fun recordItem(): Pair<CharSequence, (() -> Unit)?> {
+        val now = System.currentTimeMillis()
+        recordingReserve(now)?.let { return "録画を停止" to { reserveControl.stop(it) } }
+        val id = channelId
+        val program = columns.firstOrNull { it.channelId == id }?.programAt(now) ?: return "録画する" to null
+        val r = reserveControl.byProgram[program.id]
+        return "録画する" to {
+            when {
+                r == null -> confirmRecord(program) { reserveControl.reserve(program, id) }
+                // 停止した毎週予約の回など。EPGStationは除外した予約がある番組へのPOST /reservesを拒否するので、除外を解除する
+                r.isSkip -> confirmRecord(program) { reserveControl.register { Api.unskipReserve(r.id) } }
+                else -> reserveControl.edit(r)
+            }
+        }
+    }
+
+    private fun confirmRecord(p: Program, record: () -> Unit) =
+        showMenu("録画", listOf("はい" to record, "いいえ" to {}), message = TextUtils.concat("放送中の番組を録画しますか？\n", programName(p.name)))
+
     // ----番組情報の表示とキー----
 
     /** 左に放送局のロゴとリモコンの数字ボタン、その下に3桁番号。右に番組名、その下に放送時間と録画中の印 */
@@ -434,7 +462,7 @@ class LiveActivity : PlayerActivity() {
         channelText.text = column?.let { "地上D ${it.number}" }
         titleText.text = program?.let { programName(it.name) }
         periodText.text = program?.let { "${formatTime(it.startAt)}～${formatTime(it.endAt)}" }
-        recordingMark.visibility = if (recordingReserves(now).any { it.channelId == channelId }) View.VISIBLE else View.GONE
+        recordingMark.visibility = if (recordingReserve(now) != null) View.VISIBLE else View.GONE
         stateText.text = failure ?: "選局中"
         stateText.visibility = if (playing) View.INVISIBLE else View.VISIBLE
     }

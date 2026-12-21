@@ -72,7 +72,7 @@ class ReserveControl(
         }
     }
 
-    private fun register(action: () -> Unit) = update("予約できません") {
+    fun register(action: () -> Unit) = update("予約できません") {
         action()
         worker.post { Toast.makeText(activity, "予約しました", Toast.LENGTH_LONG).show() }
     }
