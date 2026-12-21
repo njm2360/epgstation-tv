@@ -1,0 +1,119 @@
+package com.njm2360.epgstationtv
+
+import android.app.Activity
+import android.app.Dialog
+import android.content.Context
+import android.graphics.Typeface
+import android.view.Gravity
+import android.view.KeyEvent
+import android.view.View
+import android.view.ViewGroup.LayoutParams.MATCH_PARENT
+import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
+import android.widget.LinearLayout
+import android.widget.ScrollView
+
+/**
+ * 番組内容の画面。[reserve]は番組の現在の予約、[onReserve]はルールの曜日（0は1回だけの予約）を受け取る。
+ * 戻り値はボタンを予約状態と現在時刻に合わせる関数
+ */
+fun Activity.showProgramDetail(
+    p: Program,
+    column: Column,
+    reserve: () -> Reserve?,
+    onReserve: (Int) -> Unit,
+    onEdit: (Reserve) -> Unit,
+    onDismiss: () -> Unit,
+): () -> Unit {
+    val body = label(17f).apply {
+        text = listOf("■番組概要" to p.description, "■番組詳細内容" to p.extended)
+            .filter { it.second.isNotBlank() }.joinToString("\n\n") { "${it.first}\n${it.second}" }
+        linePitch(22)
+    }
+    val attributes = listOfNotNull(GENRES[p.genre1], p.videoResolution.ifEmpty { null }, AUDIO_TYPES[p.audioComponentType])
+    val scroll = ScrollView(this).apply { addView(body) }
+    fun button(action: () -> Unit) = label(20f).apply {
+        gravity = Gravity.CENTER
+        background = cursorBackground(ROW_COLOR)
+        setPadding(dp(40), dp(8), dp(40), dp(8))
+        setOnClickListener { action() }
+    }
+    val dialog = Dialog(this, android.R.style.Theme_NoTitleBar_Fullscreen)
+    // 放送の終わった番組でも、放送局の今の番組を映す
+    val watchButton = button {
+        dialog.dismiss()
+        LiveActivity.start(this, column.channelId)
+    }.apply { text = "今すぐ見る" }
+    val reserveButton = button {
+        val r = reserve()
+        if (r == null) confirmReserve(p, dialog, onReserve) else onEdit(r)
+    }.apply { setSelectable(true) }
+    val buttons = LinearLayout(this).apply {
+        listOf(watchButton, reserveButton).forEach {
+            addView(it, LinearLayout.LayoutParams(dp(220), WRAP_CONTENT).apply { setMargins(dp(12), 0, dp(12), 0) })
+        }
+    }
+    val panel = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        background = rounded(0xFFFFFFFF.toInt(), 2, ROW_LINE_COLOR)
+        setPadding(dp(24), dp(16), dp(24), dp(16))
+        addView(label(17f).apply { text = "${formatPeriod(p.startAt, p.endAt)}  ${column.name}" })
+        if (attributes.isNotEmpty()) addView(label(16f, MARK_GREY).apply { text = attributes.joinToString("　") })
+        addView(label(20f).apply {
+            text = programName(p.name)
+            typeface = Typeface.DEFAULT_BOLD
+        }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = dp(10) })
+        addView(View(context).apply { setBackgroundColor(ROW_LINE_COLOR) }, LinearLayout.LayoutParams(MATCH_PARENT, dp(1)).apply { topMargin = dp(12) })
+        addView(scroll, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f).apply { topMargin = dp(12) })
+        addView(buttons, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply {
+            gravity = Gravity.CENTER_HORIZONTAL
+            topMargin = dp(12)
+        })
+    }
+    val keys = listOfNotNull(
+        Key.OK to "決定", (Key.LEFT_RIGHT to "項目選択").takeIf { p.startAt <= System.currentTimeMillis() },
+        Key.UP_DOWN to "スクロール", Key.BACK to "戻る",
+    )
+    dialog.window?.setWindowAnimations(R.style.ScreenWindowAnimation)
+    dialog.setContentView(screen(header(screenTitle("番組内容")), panel, keyGuide(*keys.toTypedArray())))
+    val refresh = {
+        reserveButton.text = if (reserve() == null) "番組予約" else "予約修正"
+        watchButton.setSelectable(p.startAt <= System.currentTimeMillis())
+    }
+    refresh()
+    dialog.setOnDismissListener { onDismiss() }
+    val repeatThrottle = KeyRepeatThrottle()
+    dialog.setOnKeyListener { _, keyCode, event ->
+        if (event.action != KeyEvent.ACTION_DOWN) return@setOnKeyListener false
+        if (!repeatThrottle.accept(event)) return@setOnKeyListener true
+        when (keyCode) {
+            KeyEvent.KEYCODE_DPAD_UP -> scroll.smoothScrollBy(0, -dp(120))
+            KeyEvent.KEYCODE_DPAD_DOWN -> scroll.smoothScrollBy(0, dp(120))
+            else -> return@setOnKeyListener false
+        }
+        true
+    }
+    dialog.show()
+    (if (watchButton.isFocusable) watchButton else reserveButton).requestFocus()
+    return refresh
+}
+
+private fun Context.confirmReserve(p: Program, detail: Dialog, onReserve: (Int) -> Unit) {
+    fun reserveAndClose(week: Int) {
+        detail.dismiss()
+        onReserve(week)
+    }
+    showMenu("番組予約", listOf(
+        "この番組だけを予約する" to { reserveAndClose(0) },
+        "毎週予約する" to { reserveAndClose(dayBit(p.startAt)) },
+        "詳細設定へ" to { showReserveSettings("詳細設定", "予約を登録する", 0, dayBit(p.startAt)) { reserveAndClose(it) } },
+    ), message = "この設定内容で番組予約しますか？", horizontal = false)
+}
+
+/** ARIBのgenre1 */
+private val GENRES = mapOf(
+    0 to "ニュース／報道", 1 to "スポーツ", 2 to "情報／ワイドショー", 3 to "ドラマ", 4 to "音楽", 5 to "バラエティ",
+    6 to "映画", 7 to "アニメ／特撮", 8 to "ドキュメンタリー／教養", 9 to "劇場／公演", 10 to "趣味／教育", 11 to "福祉",
+)
+
+/** ARIBの音声のcomponent_type。二か国語放送は主音声と副音声を別々のステレオESで送ることがあり、その場合は3になる。二か国語放送は番組名の[二]で見分ける */
+private val AUDIO_TYPES = mapOf(1 to "モノラル", 2 to "二重音声", 3 to "ステレオ", 9 to "5.1ch")
