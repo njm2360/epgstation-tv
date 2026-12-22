@@ -26,19 +26,19 @@
             </intent-filter>
         </activity>
         <activity
-            android:name=".RecordedListActivity"
+            android:name=".recorded.RecordedListActivity"
             android:configChanges="keyboard|keyboardHidden|navigation|orientation|screenSize|screenLayout" />
         <activity
-            android:name=".EpgActivity"
+            android:name=".epg.EpgActivity"
             android:configChanges="keyboard|keyboardHidden|navigation|orientation|screenSize|screenLayout" />
         <activity
-            android:name=".ReserveListActivity"
+            android:name=".reserve.ReserveListActivity"
             android:configChanges="keyboard|keyboardHidden|navigation|orientation|screenSize|screenLayout" />
         <activity
-            android:name=".LiveActivity"
+            android:name=".live.LiveActivity"
             android:configChanges="keyboard|keyboardHidden|navigation|orientation|screenSize|screenLayout" />
         <activity
-            android:name=".PlaybackActivity"
+            android:name=".recorded.PlaybackActivity"
             android:configChanges="keyboard|keyboardHidden|navigation|orientation|screenSize|screenLayout" />
     </application>
 </manifest>

@@ -12,6 +12,12 @@ import android.view.KeyEvent
 import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
+import com.njm2360.epgstationtv.data.*
+import com.njm2360.epgstationtv.epg.EpgActivity
+import com.njm2360.epgstationtv.live.LiveActivity
+import com.njm2360.epgstationtv.recorded.RecordedListActivity
+import com.njm2360.epgstationtv.reserve.ReserveListActivity
+import com.njm2360.epgstationtv.ui.*
 
 class HomeActivity : AppCompatActivity() {
 
