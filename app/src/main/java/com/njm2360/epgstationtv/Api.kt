@@ -9,10 +9,12 @@ import android.util.Log
 import java.io.IOException
 import java.security.KeyStore
 import java.security.cert.CertificateFactory
+import java.util.Calendar
 import java.util.concurrent.TimeUnit
 import javax.net.ssl.SSLContext
 import javax.net.ssl.TrustManagerFactory
 import javax.net.ssl.X509TrustManager
+import kotlin.math.absoluteValue
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
@@ -96,6 +98,38 @@ class Reserve(
 
 /** 番組の開始時刻の条件。[start]時から[range]時間に始まる番組と一致する。[week]は番組の開始日時の曜日。時刻指定のルールでは録画の開始時刻と長さで、単位は秒 */
 data class RuleTime(val week: Int, val start: Int, val range: Int)
+
+// EPGStationのルールの曜日（timesのweek）。日〜土が0x01〜0x40
+const val WEEK_MON_FRI = 0x3E
+const val WEEK_MON_SAT = 0x7E
+const val WEEK_EVERYDAY = 0x7F
+
+/** 暦の曜日なので、月曜深夜1時の番組は火曜になる */
+fun dayBit(ms: Long) = 1 shl (Calendar.getInstance().apply { timeInMillis = ms }.get(Calendar.DAY_OF_WEEK) - Calendar.SUNDAY)
+
+/** 毎週予約が追従する開始時刻の変更の幅 */
+private const val FOLLOW_HOURS = 3
+
+/** [hour]時台に始まる番組の毎週予約の時間帯。EPGStationの時間帯は曜日をまたがないので、0時をまたぐ分は隣の曜日の条件に分ける。Web画面は先頭の条件だけを読み書きするので、[week]の条件を先頭にする */
+fun repeatTimes(week: Int, hour: Int): List<RuleTime> =
+    (hour - FOLLOW_HOURS..hour + FOLLOW_HOURS).groupBy { Math.floorDiv(it, 24) }.entries.sortedBy { it.key.absoluteValue }
+        .map { (day, hours) -> RuleTime(shiftWeek(week, day), Math.floorMod(hours.first(), 24), hours.size) }
+
+/** [week]の各曜日を[days]日後にずらす */
+private fun shiftWeek(week: Int, days: Int): Int {
+    val shift = Math.floorMod(days, 7)
+    return (week shl shift or (week shr 7 - shift)) and WEEK_EVERYDAY
+}
+
+/** [repeatTimes]の逆。[repeatTimes]の形でない場合はnull。Web画面で保存すると先頭の条件だけになるので、先頭だけの形も受け付ける */
+private fun repeatHour(times: List<RuleTime>): Int? {
+    val first = times.firstOrNull() ?: return null
+    val isCutAtMidnight = first.start == 0 && first.range <= FOLLOW_HOURS * 2
+    val hour = if (isCutAtMidnight) first.range - 1 - FOLLOW_HOURS else first.start + FOLLOW_HOURS
+    if (hour !in 0..23 || first.week == 0) return null
+    val expected = repeatTimes(first.week, hour)
+    return hour.takeIf { times == expected || times == expected.take(1) }
+}
 
 /** 放送局が1つでないルールは[channelId]がnull。時間帯が無いルールは[times]が空。[hasOtherConditions]は、アプリが作る毎週予約に無い検索条件があるか */
 class Rule(

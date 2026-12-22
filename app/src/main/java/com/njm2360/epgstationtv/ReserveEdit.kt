@@ -3,12 +3,6 @@ package com.njm2360.epgstationtv
 import android.content.Context
 import android.text.TextUtils
 import java.util.Calendar
-import kotlin.math.absoluteValue
-
-// EPGStationのルールの曜日（timesのweek）。日〜土が0x01〜0x40
-const val WEEK_MON_FRI = 0x3E
-const val WEEK_MON_SAT = 0x7E
-const val WEEK_EVERYDAY = 0x7F
 
 /** [mark]は予約一覧の繰り返しマーク、[phrase]は予約修正の文言 */
 enum class ReserveType(val mark: String, val phrase: String) {
@@ -195,33 +189,6 @@ fun weekLabel(week: Int, sameDay: Int) = when (week) {
 
 /** 予約修正の「予約を取り消す」 */
 fun cancelReserve(r: Reserve, type: ReserveType) = if (type.isRepeat) Api.disableRule(r.ruleId!!) else Api.deleteReserve(r.id)
-
-/** 暦の曜日なので、月曜深夜1時の番組は火曜になる */
-fun dayBit(ms: Long) = 1 shl (Calendar.getInstance().apply { timeInMillis = ms }.get(Calendar.DAY_OF_WEEK) - Calendar.SUNDAY)
-
-/** 毎週予約が追従する開始時刻の変更の幅 */
-private const val FOLLOW_HOURS = 3
-
-/** [hour]時台に始まる番組の毎週予約の時間帯。EPGStationの時間帯は曜日をまたがないので、0時をまたぐ分は隣の曜日の条件に分ける。Web画面は先頭の条件だけを読み書きするので、[week]の条件を先頭にする */
-fun repeatTimes(week: Int, hour: Int): List<RuleTime> =
-    (hour - FOLLOW_HOURS..hour + FOLLOW_HOURS).groupBy { Math.floorDiv(it, 24) }.entries.sortedBy { it.key.absoluteValue }
-        .map { (day, hours) -> RuleTime(shiftWeek(week, day), Math.floorMod(hours.first(), 24), hours.size) }
-
-/** [week]の各曜日を[days]日後にずらす */
-private fun shiftWeek(week: Int, days: Int): Int {
-    val shift = Math.floorMod(days, 7)
-    return (week shl shift or (week shr 7 - shift)) and WEEK_EVERYDAY
-}
-
-/** [repeatTimes]の逆。[repeatTimes]の形でない場合はnull。Web画面で保存すると先頭の条件だけになるので、先頭だけの形も受け付ける */
-fun repeatHour(times: List<RuleTime>): Int? {
-    val first = times.firstOrNull() ?: return null
-    val isCutAtMidnight = first.start == 0 && first.range <= FOLLOW_HOURS * 2
-    val hour = if (isCutAtMidnight) first.range - 1 - FOLLOW_HOURS else first.start + FOLLOW_HOURS
-    if (hour !in 0..23 || first.week == 0) return null
-    val expected = repeatTimes(first.week, hour)
-    return hour.takeIf { times == expected || times == expected.take(1) }
-}
 
 /** 放送局・曜日・時間帯・番組名のキーワードで作る。[name]は[weeklyKeyword]が空にならない番組名。別スレッドで呼ぶ */
 fun addRepeatRule(channelId: Long, name: String, startAt: Long, endAt: Long, week: Int) {
