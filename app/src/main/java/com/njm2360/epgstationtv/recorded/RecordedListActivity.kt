@@ -133,6 +133,7 @@ class RecordedListActivity : AppCompatActivity() {
     private lateinit var tabBar: LinearLayout
     private lateinit var keys: KeyGuide
     private val repeatThrottle = KeyRepeatThrottle()
+    private val longPressMenu = LongPressMenu(this)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -264,7 +265,8 @@ class RecordedListActivity : AppCompatActivity() {
 
     private fun groupRows(ruleId: Int) = tabPrograms.filter { it.ruleId == ruleId }.map { Row(listOf(it), false) }
 
-    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+    override fun dispatchKeyEvent(keyEvent: KeyEvent): Boolean {
+        val event = longPressMenu.translate(keyEvent) ?: return true
         if (event.action != KeyEvent.ACTION_DOWN) return super.dispatchKeyEvent(event)
         // 早送りのキーを押したまま最後まで再生して戻ると、押している間のリピートがこの画面に届く
         if (event.repeatCount > 0 && event.downTime < resumedAt) return true
@@ -473,7 +475,7 @@ class RecordedListActivity : AppCompatActivity() {
 
     /** 決定キーと再生キーの動作は、複数選択中とまとめ番組の行で変わる */
     private fun keyEntries(): KeyEntries {
-        val paging = listOf(Key.REWIND to "前ページ", Key.FAST_FORWARD to "次ページ", Key.MENU to "サブメニュー")
+        val paging = listOf(Key.REWIND to "前ページ", Key.FAST_FORWARD to "次ページ", submenuKey)
         return when {
             selected.isNotEmpty() -> listOf(Key.OK to "選択/取消") + paging + (Key.BACK to "選択を取り消す")
             active.current?.isGroup == true -> listOf(Key.OK to "一覧表示", Key.PLAY_PAUSE to "まとめ再生") + paging + (Key.BACK to "戻る")

@@ -78,6 +78,7 @@ class ReserveListActivity : AppCompatActivity() {
     private var reserves = emptyList<Reserve>()
     private var rules = emptyMap<Int, Rule>()
     private val repeatThrottle = KeyRepeatThrottle()
+    private val longPressMenu = LongPressMenu(this)
 
     private lateinit var remainingText: TextView
     private lateinit var titleText: TextView
@@ -165,7 +166,9 @@ class ReserveListActivity : AppCompatActivity() {
         return c.timeInMillis
     }
 
-    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+    override fun dispatchKeyEvent(keyEvent: KeyEvent): Boolean {
+        // サブメニューは予約一覧だけにある
+        val event = if (mode == Mode.LIST) longPressMenu.translate(keyEvent) ?: return true else keyEvent
         if (event.action != KeyEvent.ACTION_DOWN) return super.dispatchKeyEvent(event)
         if (!repeatThrottle.accept(event)) return true
         if (list.handleKey(event, ::render)) return true
@@ -315,7 +318,7 @@ class ReserveListActivity : AppCompatActivity() {
                 Key.OK to "決定",
                 Key.REWIND to "前ページ",
                 Key.FAST_FORWARD to "次ページ",
-                Key.MENU to "サブメニュー",
+                submenuKey,
                 Key.BACK to "戻る"
             )
         } else {

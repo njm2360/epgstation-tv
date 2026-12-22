@@ -167,8 +167,10 @@ class EpgActivity : AppCompatActivity() {
     // ----カーソルと表示範囲----
 
     private val repeatThrottle = KeyRepeatThrottle()
+    private val longPressMenu = LongPressMenu(this)
 
-    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+    override fun dispatchKeyEvent(keyEvent: KeyEvent): Boolean {
+        val event = longPressMenu.translate(keyEvent) ?: return true
         if (event.action != KeyEvent.ACTION_DOWN) return super.dispatchKeyEvent(event)
         if (event.keyCode == KeyEvent.KEYCODE_BACK && event.repeatCount == 0) playKeySound(event.keyCode)
         if (columns.isEmpty()) return super.dispatchKeyEvent(event)
@@ -508,7 +510,7 @@ class EpgActivity : AppCompatActivity() {
             Key.PLAY_PAUSE to "ワンタッチ予約",
             Key.REWIND to if (isSingle) "前の局" else "前の時間帯",
             Key.FAST_FORWARD to if (isSingle) "次の局" else "次の時間帯",
-            Key.MENU to "サブメニュー",
+            submenuKey,
             Key.BACK to "戻る",
             Key.OK to "番組内容"
         )

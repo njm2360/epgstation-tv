@@ -6,13 +6,15 @@ import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RectF
+import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.widget.LinearLayout
 
-enum class Key { OK, BACK, MENU, PLAY_PAUSE, REWIND, FAST_FORWARD, UP_DOWN, LEFT_RIGHT }
+/** [OK_HOLD]は決定キーの長押し */
+enum class Key { OK, OK_HOLD, BACK, MENU, PLAY_PAUSE, REWIND, FAST_FORWARD, UP_DOWN, LEFT_RIGHT }
 
 typealias KeyEntries = List<Pair<Key, String>>
 
@@ -66,6 +68,8 @@ class KeyGuide(context: Context, keys: KeyEntries) : LinearLayout(context) {
                         addView(
                             LinearLayout(context).apply {
                                 gravity = Gravity.CENTER_VERTICAL
+                                // 長押しの図柄は枠からはみ出す
+                                clipChildren = false
                                 addView(KeyIcon(context, key), LinearLayout.LayoutParams(context.dp(24), context.dp(18)))
                                 addView(context.label(16f, Color.WHITE).apply { this.text = text }, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { leftMargin = context.dp(6) })
                             },
@@ -85,20 +89,23 @@ private class KeyIcon(context: Context, private val key: Key) : View(context) {
 
     override fun onDraw(canvas: Canvas) {
         val h = height.toFloat()
+        val u = h / 10
+        val hold = key == Key.OK_HOLD
         val cx = width / 2f
-        val cy = h / 2
-        val round = key == Key.OK || key == Key.BACK || key == Key.MENU || key == Key.UP_DOWN || key == Key.LEFT_RIGHT
+        // 右下に重ねる「長押し」の文字で円が隠れないように、円を上に寄せる
+        val cy = if (hold) h / 2 - u else h / 2
+        val round = key == Key.OK || hold || key == Key.BACK || key == Key.MENU || key == Key.UP_DOWN || key == Key.LEFT_RIGHT
         paint.style = Paint.Style.FILL
         paint.color = if (round) 0xFFE4E6E8.toInt() else MARK_BLUE
         if (round) canvas.drawCircle(cx, cy, h / 2, paint) else canvas.drawRoundRect(RectF(0f, 0f, width.toFloat(), h), h / 6, h / 6, paint)
         paint.color = if (round) ICON_COLOR else Color.WHITE
-        val u = h / 10
         path.reset()
         when (key) {
-            Key.OK -> {
+            Key.OK, Key.OK_HOLD -> {
                 paint.style = Paint.Style.STROKE
                 paint.strokeWidth = u
                 canvas.drawCircle(cx, cy, 3 * u, paint)
+                if (hold) drawHoldLabel(canvas, cx + 3 * u, h, u)
             }
 
             Key.BACK -> {
@@ -151,6 +158,22 @@ private class KeyIcon(context: Context, private val key: Key) : View(context) {
                 canvas.drawPath(path, paint)
             }
         }
+    }
+
+    /** 円の右下に重ねる「長押し」の文字。円の上でも読めるように縁取る */
+    private fun drawHoldLabel(canvas: Canvas, cx: Float, baseline: Float, u: Float) {
+        paint.typeface = Typeface.DEFAULT_BOLD
+        paint.textAlign = Paint.Align.CENTER
+        paint.textSize = 4.4f * u
+        paint.textScaleX = 0.9f
+        paint.style = Paint.Style.STROKE
+        paint.strokeWidth = 1.4f * u
+        paint.strokeJoin = Paint.Join.ROUND
+        paint.color = ICON_COLOR
+        canvas.drawText("長押し", cx, baseline, paint)
+        paint.style = Paint.Style.FILL
+        paint.color = Color.WHITE
+        canvas.drawText("長押し", cx, baseline, paint)
     }
 
     /** 底辺の中点が([x], [y])、頂点が[length]先の三角形をpathに足す */

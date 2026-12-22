@@ -9,6 +9,9 @@ import android.text.InputType
 import android.util.Log
 import android.view.Gravity
 import android.view.KeyEvent
+import android.view.ViewGroup.LayoutParams.MATCH_PARENT
+import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
+import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
@@ -30,6 +33,10 @@ class HomeActivity : AppCompatActivity() {
     )
     private var cursor = 2
     private val tiles = mutableListOf<TextView>()
+
+    /** Fire TV以外で、メニューキーの代わりに出す。項目から下キーで移り、上キーで元の項目に戻る */
+    private var settingsButton: TextView? = null
+    private var onSettings = false
     private val worker = Worker(this, TAG)
     private val repeatThrottle = KeyRepeatThrottle()
     private var waitingRelease: Release? = null
@@ -50,7 +57,17 @@ class HomeActivity : AppCompatActivity() {
             row.addView(tile, LinearLayout.LayoutParams(dp(200), dp(130)).apply { setMargins(dp(10), 0, dp(10), 0) })
         }
         val version = label(HEADER_TEXT_SP, MARK_GREY).apply { text = "Ver ${BuildConfig.VERSION_NAME}" }
-        setContentView(screen(header(screenTitle("ホーム"), version), row, keyGuide(Key.OK to "決定", Key.MENU to "設定", Key.BACK to "終了")))
+        val content = FrameLayout(this).apply { addView(row, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT)) }
+        if (!isFireTv) {
+            settingsButton = label(18f).apply {
+                text = "設定"
+                setPadding(dp(20), dp(8), dp(20), dp(8))
+                // 右端を項目の並びの右端にそろえる
+                content.addView(this, FrameLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT, Gravity.BOTTOM or Gravity.END).apply { setMargins(0, 0, dp(18), dp(10)) })
+            }
+        }
+        val keys = listOfNotNull(Key.OK to "決定", (Key.MENU to "設定").takeIf { isFireTv }, Key.BACK to "終了")
+        setContentView(screen(header(screenTitle("ホーム"), version), content, KeyGuide(this, keys)))
         render()
         if (Updater.notifyOn(this)) checkUpdate()
     }
@@ -112,12 +129,19 @@ class HomeActivity : AppCompatActivity() {
             return true
         }
         when (event.keyCode) {
-            KeyEvent.KEYCODE_DPAD_LEFT -> if (cursor > 0) cursor-- else return true
+            KeyEvent.KEYCODE_DPAD_LEFT -> if (!onSettings && cursor > 0) cursor-- else return true
 
-            KeyEvent.KEYCODE_DPAD_RIGHT -> if (cursor < items.size - 1) cursor++ else return true
+            KeyEvent.KEYCODE_DPAD_RIGHT -> if (!onSettings && cursor < items.size - 1) cursor++ else return true
 
-            KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER ->
-                if (Api.serverUrl.isEmpty()) openConnectionSettings() else items[cursor].second()
+            KeyEvent.KEYCODE_DPAD_DOWN -> if (settingsButton != null && !onSettings) onSettings = true else return true
+
+            KeyEvent.KEYCODE_DPAD_UP -> if (onSettings) onSettings = false else return true
+
+            KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> when {
+                onSettings -> openSettings()
+                Api.serverUrl.isEmpty() -> openConnectionSettings()
+                else -> items[cursor].second()
+            }
 
             KeyEvent.KEYCODE_MENU -> openSettings()
 
@@ -135,8 +159,9 @@ class HomeActivity : AppCompatActivity() {
 
     private fun render() {
         tiles.forEachIndexed { i, tile ->
-            tile.background = rounded(if (i == cursor) CURSOR_COLOR else ROW_COLOR, 6, ROW_LINE_COLOR)
+            tile.background = rounded(if (i == cursor && !onSettings) CURSOR_COLOR else ROW_COLOR, 6, ROW_LINE_COLOR)
         }
+        settingsButton?.background = rounded(if (onSettings) CURSOR_COLOR else ROW_COLOR, 6, ROW_LINE_COLOR)
     }
 
     private fun openSettings() {
