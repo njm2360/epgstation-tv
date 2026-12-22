@@ -280,6 +280,8 @@ object Api {
     fun storageAvailableOrNull(): Long? = try {
         storageAvailable()
     } catch (e: Exception) {
+        // 画面を閉じて中断した場合は、続く取得もできない
+        if (Thread.currentThread().isInterrupted) throw e
         Log.w(TAG, "storages failed: $e")
         null
     }
