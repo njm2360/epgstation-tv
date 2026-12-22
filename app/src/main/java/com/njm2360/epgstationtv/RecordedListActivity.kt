@@ -212,9 +212,8 @@ class RecordedListActivity : AppCompatActivity() {
     private fun findEndedSeries(recorded: List<Recorded>, rules: Collection<Rule>): Pair<Rule, Recorded>? {
         // recordedは古い順なので、associateByにはルールごとの最新の番組が残る
         val ended = recorded.filter { !it.isRecording && it.ruleId != null }.associateBy { it.ruleId!! }
-            .filter { (ruleId, last) -> "[終]" in last.name && last.id > store.seriesEndNotified(ruleId) }
+            .filter { (ruleId, last) -> last.isFinalEpisode && last.id > store.seriesEndNotified(ruleId) }
         if (ended.isEmpty()) return null
-        // isOverlapは、ルールの設定により録画済みの番組として録画しない予約
         val reserved = Api.reserves().filter { !it.isOverlap }.map { it.ruleId }.toSet()
         return rules.firstOrNull { it.id in ended && it.id !in reserved && it.enable && ReserveType.of(it).isRepeat }?.let { it to ended.getValue(it.id) }
     }

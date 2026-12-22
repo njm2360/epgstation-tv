@@ -15,7 +15,7 @@ class ReserveControl(
     var reserves = emptyList<Reserve>()
         private set
 
-    /** キーは番組ID。同じ番組の重複予約（isOverlap）は録画されないので含めない */
+    /** キーは番組ID。[Reserve.isOverlap]の予約は含めない */
     var byProgram = emptyMap<Long, Reserve>()
         private set
     private var rules = emptyMap<Int, Rule>()

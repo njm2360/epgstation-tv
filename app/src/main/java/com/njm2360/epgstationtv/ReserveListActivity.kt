@@ -50,7 +50,7 @@ class ReserveListActivity : AppCompatActivity() {
             conflict = reserves.firstOrNull { it.isConflict },
         )
 
-        override val key get() = repeatRule?.let { "rule${it.id}" } ?: "reserve${reserve!!.id}"
+        override val key get() = repeatRule?.let { "rule${it.id}" } ?: reserveKey(reserve!!.id)
     }
 
     private val worker = Worker(this, TAG)
@@ -97,7 +97,6 @@ class ReserveListActivity : AppCompatActivity() {
         worker.execute {
             try {
                 val newChannels = channels.ifEmpty { Api.channels() }
-                // isOverlapは、ルールの設定により録画済みの番組として録画しない予約
                 val newReserves = Api.reserves().filter { !it.isOverlap }.sortedBy { it.startAt }
                 val newRules = Api.rules().associateBy { it.id }
                 val newRows = when (mode) {
@@ -111,7 +110,7 @@ class ReserveListActivity : AppCompatActivity() {
                     channels = newChannels
                     reserves = newReserves
                     rules = newRules
-                    val cursorKey = list.current?.key ?: if (mode == Mode.CONFLICT) "reserve$targetId" else null
+                    val cursorKey = list.current?.key ?: if (mode == Mode.CONFLICT) reserveKey(targetId) else null
                     // 予約の種類や時刻を変えると予約が作り直されて行のキーが変わるので、新しくできた行にカーソルを移す
                     val isReplaced = before != null && newRows.none { it.key == cursorKey }
                     list.setRows(newRows, if (isReplaced) (newRows.map { it.key } - list.rows.map { it.key }).firstOrNull() else cursorKey)
@@ -144,7 +143,7 @@ class ReserveListActivity : AppCompatActivity() {
         // 追従で0時をまたいだ回でも日付がずれないよう、登録した時刻に最も近い同じ時刻にする
         val shift = Math.floorMod(last.startAt - slot + DAY / 2, DAY) - DAY / 2
         val start = slot + shift
-        return Row(null, rule, rule.channelId!!, start, start + last.endAt - last.startAt, last.name, "[終]" in last.name)
+        return Row(null, rule, rule.channelId!!, start, start + last.endAt - last.startAt, last.name, last.isFinalEpisode)
     }
 
     /** 登録した曜日と時刻のうち、現在時刻より後の最初の日時 */
@@ -375,6 +374,8 @@ class ReserveListActivity : AppCompatActivity() {
         private const val EXTRA_NAME = "name"
         private const val EXTRA_PROGRAM_ID = "program_id"
         private const val MARK_WIDTH_DP = 40
+
+        private fun reserveKey(id: Int) = "reserve$id"
 
         private fun screenIntent(context: Context, mode: Mode, id: Int) =
             Intent(context, ReserveListActivity::class.java).putExtra(EXTRA_MODE, mode.name).putExtra(EXTRA_ID, id)

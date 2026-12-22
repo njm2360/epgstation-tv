@@ -41,6 +41,7 @@ class Recorded(
     val videoSize: Long,
 ) {
     val isDeletable get() = !isProtected && !isRecording
+    val isFinalEpisode get() = "[終]" in name
 }
 
 class Program(
@@ -65,7 +66,7 @@ data class Column(val channelId: Long, val networkId: Int, val name: String, val
     fun programAt(time: Long) = programs.firstOrNull { time in it.startAt until it.endAt }
 }
 
-/** [isConflictRecording]は、[isConflict]の予約がチューナーの空いている間に録画されているか */
+/** [isConflictRecording]は、[isConflict]の予約がチューナーの空いている間に録画されているか。[isOverlap]は、ルールの設定により録画済みの番組として録画しない予約か */
 class Reserve(
     val id: Int,
     val programId: Long?,
