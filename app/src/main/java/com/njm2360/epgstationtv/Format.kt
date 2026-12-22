@@ -12,12 +12,11 @@ import java.util.Locale
 private const val SATURDAY_COLOR = 0xFF1E5BC6.toInt()
 private const val SUNDAY_COLOR = 0xFFD0281E.toInt()
 
-/** 土曜は青、日曜は赤。色を付けるのは「(E)」、括弧が無い場合は末尾の曜日1文字 */
+/** 土曜は青、日曜は赤。色を付けるのは「(E)」 */
 fun formatDateColored(ms: Long, pattern: String = "M/d(E)"): CharSequence {
     val text = SpannableString(SimpleDateFormat(pattern, Locale.JAPAN).format(Date(ms)))
     val color = weekdayColor(ms) ?: return text
-    val open = text.indexOf('(').takeIf { it >= 0 } ?: (text.length - 1)
-    text.setSpan(ForegroundColorSpan(color), open, text.length, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE)
+    text.setSpan(ForegroundColorSpan(color), text.indexOf('('), text.length, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE)
     return text
 }
 

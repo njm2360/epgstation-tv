@@ -31,7 +31,7 @@ class EpgActivity : AppCompatActivity() {
     private val reserveControl = ReserveControl(this, worker, onChange = ::showReserves, onLoad = ::loadRemaining)
     private val prefs by lazy { getSharedPreferences("epg", MODE_PRIVATE) }
 
-    /** 表示内容。trueは「すべて」で、同じ局のサブチャンネルも並べる */
+    /** 表示対象。trueは「すべて」で、同じ局のサブチャンネルも並べる */
     private val showAll get() = prefs.getBoolean(KEY_ALL, false)
 
     private var columns = emptyList<Column>()
@@ -277,8 +277,8 @@ class EpgActivity : AppCompatActivity() {
             "前日" to { moveView(grid.viewTop - DAY) },
             "翌日" to { moveView(grid.viewTop + DAY) },
             "日付選択" to { showDates() },
-            "1局番組表" to { showChannel() },
-            "表示内容" to { showContents() },
+            "チャンネル別表示" to { showChannel() },
+            "表示対象" to { showContents() },
             "表示チャンネル数" to { showChannelCounts() },
         ))
     }
@@ -327,7 +327,7 @@ class EpgActivity : AppCompatActivity() {
 
     private fun showContents() {
         val choices = listOf(false to "設定チャンネル", true to "すべて")
-        showMenu("表示内容", choices.map { (all, text) ->
+        showMenu("表示対象", choices.map { (all, text) ->
             text to {
                 if (all != showAll) {
                     prefs.edit().putBoolean(KEY_ALL, all).apply()
@@ -442,13 +442,14 @@ class EpgActivity : AppCompatActivity() {
         }
         // 表示中の日のタブは下の枠線をタブの外に出して描かない
         background = if (shown) InsetDrawable(face, 0, 0, 0, -dp(2)) else face
-        if (shown) setPadding(dp(12), dp(7), dp(12), dp(5)) else setPadding(dp(8), dp(3), dp(8), dp(3))
+        // 8日分のタブがHDD残量の左に収まる幅にする
+        if (shown) setPadding(dp(12), dp(7), dp(12), dp(5)) else setPadding(dp(4), dp(3), dp(4), dp(3))
     }
 
     /** 1局表示では局のロゴ・番号・名前を並べる */
     private fun showTitle() {
         val column = grid.channel?.let { columns[it] }
-        titleText.text = if (column == null) "地上デジタル番組表" else SpannableStringBuilder("1局番組表　").apply {
+        titleText.text = if (column == null) "地上デジタル番組表" else SpannableStringBuilder("チャンネル別表示　").apply {
             grid.logos[column.channelId]?.let { logo ->
                 val height = titleText.paint.fontMetricsInt.let { it.descent - it.ascent }
                 val drawable = BitmapDrawable(resources, logo).apply { setBounds(0, 0, height * logo.width / logo.height, height) }
@@ -471,14 +472,19 @@ class EpgActivity : AppCompatActivity() {
         if (reachable != days) {
             days = reachable
             dayTabs.removeAllViews()
-            days.forEach { day -> dayTabs.addView(dayTab().apply { text = formatDateColored(day, "dE") }) }
+            repeat(days.size) { dayTabs.addView(dayTab()) }
             shownDay = 0
         }
         val day = dayStart(grid.viewTop)
         // タブを変えると画面全体を再レイアウトするので、日付が変わった時だけ
         if (day != shownDay) {
             shownDay = day
-            days.forEachIndexed { i, d -> (dayTabs.getChildAt(i) as TextView).setDayTabShown(d == day) }
+            days.forEachIndexed { i, d ->
+                (dayTabs.getChildAt(i) as TextView).apply {
+                    text = formatDateColored(d, if (d == day) "M/d(E)" else "d(E)")
+                    setDayTabShown(d == day)
+                }
+            }
         }
         // 1局表示は列の見出しが日付なので、タブを隠す。見出しの高さを保つため、GONEにしない
         dayTabs.visibility = if (grid.channel == null) View.VISIBLE else View.INVISIBLE
