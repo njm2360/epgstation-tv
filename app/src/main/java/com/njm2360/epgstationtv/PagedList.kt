@@ -7,6 +7,7 @@ import android.view.View
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.widget.LinearLayout
+import android.widget.TextView
 
 /** [key]は読み込み直した後も同じ項目を見分ける値 */
 interface PagedRow {
@@ -102,3 +103,9 @@ class PagedList<R : PagedRow, V : PagedRowViews>(
 
 private fun formatPage(cursor: Int, count: Int, pageSize: Int) =
     "ページ %03d/%03d".format(cursor / pageSize + 1, ((count + pageSize - 1) / pageSize).coerceAtLeast(1))
+
+/** 一覧の行の代わりに出す文 */
+private fun TextView.showMessage(message: String) {
+    text = message
+    visibility = View.VISIBLE
+}

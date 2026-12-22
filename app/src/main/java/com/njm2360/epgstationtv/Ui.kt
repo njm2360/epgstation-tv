@@ -209,6 +209,17 @@ fun Context.header(title: View, status: View? = null) = LinearLayout(this).apply
     })
 }
 
+/** [header]のstatusにHDD残量を出す。nullの場合は消す。10時間未満は赤 */
+fun TextView.showRemaining(bytes: Long?) {
+    if (bytes == null) {
+        text = ""
+        return
+    }
+    text = "HDD残量 ${formatRecordable(bytes)}"
+    // 明るい背景で読めるようMARK_REDより暗い赤
+    setTextColor(if (recordableMinutes(bytes) < 10 * 60) 0xFFB00000.toInt() else TEXT_COLOR)
+}
+
 /** フォーカス時は黄色 */
 fun Context.cursorBackground(normal: Int = Color.TRANSPARENT): Drawable = StateListDrawable().apply {
     addState(intArrayOf(android.R.attr.state_focused), ColorDrawable(CURSOR_COLOR))
@@ -228,10 +239,4 @@ fun Context.frameBackground(radiusDp: Int, strokeDp: Int) =
 fun TextView.setSelectable(enabled: Boolean) {
     isFocusable = enabled
     setTextColor(if (enabled) TEXT_COLOR else 0xFF9AA0A6.toInt())
-}
-
-/** 一覧の行の代わりに出す文 */
-fun TextView.showMessage(message: String) {
-    text = message
-    visibility = View.VISIBLE
 }

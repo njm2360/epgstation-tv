@@ -4,7 +4,6 @@ import android.text.Spannable
 import android.text.SpannableString
 import android.text.TextUtils
 import android.text.style.ForegroundColorSpan
-import android.widget.TextView
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
@@ -66,19 +65,8 @@ fun dayStart(ms: Long) = Calendar.getInstance().apply {
     set(Calendar.HOUR_OF_DAY, 0)
 }.timeInMillis
 
-/** nullの場合は消す。10時間未満は赤 */
-fun TextView.showRemaining(bytes: Long?) {
-    if (bytes == null) {
-        text = ""
-        return
-    }
-    text = "HDD残量 ${formatRecordable(bytes)}"
-    // 明るい背景で読めるようMARK_REDより暗い赤
-    setTextColor(if (recordableMinutes(bytes) < 10 * 60) 0xFFB00000.toInt() else TEXT_COLOR)
-}
-
 // 地上波録画TSの実測レート16.0～16.6Mbpsの上限で割る
-private fun recordableMinutes(bytes: Long) = bytes * 8 / 16_600_000 / 60
+fun recordableMinutes(bytes: Long) = bytes * 8 / 16_600_000 / 60
 
 /** 録画できる時間（h:mm） */
 fun formatRecordable(bytes: Long) = formatHourMinute(recordableMinutes(bytes))

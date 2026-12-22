@@ -371,7 +371,7 @@ fun Context.showInput(
 }
 
 /** 上下でスクロール、戻るキーで閉じる */
-fun Context.showText(title: CharSequence, text: String) {
+private fun Context.showText(title: CharSequence, text: String) {
     val body = label(17f).apply {
         this.text = text
         linePitch(22)
