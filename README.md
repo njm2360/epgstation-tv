@@ -2,13 +2,15 @@
 
 [EPGStation](https://github.com/l3tnun/EPGStation) v2をFire TVのリモコンで操作するためのクライアントアプリです。家庭用レコーダーのような番組表と操作で、テレビの視聴、予約、録画の再生ができます。
 
-| 録画再生 | 番組表 |
+| 録画再生 | テレビ視聴 |
 | :-: | :-: |
-| ![録画再生](https://github.com/user-attachments/assets/10d1bdd8-6acc-4a2a-94e8-61adb6c46931) | ![番組表](https://github.com/user-attachments/assets/755e425e-216d-4491-8311-46e8b0d00203) |
-| 録画一覧 | 番組内容 |
-| ![録画一覧](https://github.com/user-attachments/assets/2d170ce0-bb51-4e85-84aa-f1e247fa6905) | ![番組内容](https://github.com/user-attachments/assets/bbbe7f0f-162c-49e3-aabd-1d6e3f54065e) |
-| 予約一覧 | 録画の番組内容 |
-| ![予約一覧](https://github.com/user-attachments/assets/06c4a8ab-5b2f-4396-97f2-c417ef0e81ca) | ![録画の番組内容](https://github.com/user-attachments/assets/35189c65-d3fd-4ab8-b033-08871acd60a6) |
+| ![録画再生](https://github.com/user-attachments/assets/cdb424b8-b1a1-4e8f-81e2-175cc17c6ec5) | ![テレビ視聴](https://github.com/user-attachments/assets/dde8a6f1-988e-4240-8526-7b441f1d2622) |
+| 番組表 | 番組内容 |
+| ![番組表](https://github.com/user-attachments/assets/bc684b55-8d7a-401e-b62f-8f467af1dbd9) | ![番組内容](https://github.com/user-attachments/assets/fa9781b8-02bf-4b18-8690-1d8d89e05d7e) |
+| 録画一覧 | 録画番組内容 |
+| ![録画一覧](https://github.com/user-attachments/assets/315ec193-ce03-47ae-9bfd-d1ac9fc8a496) | ![録画番組内容](https://github.com/user-attachments/assets/ce508463-ff45-4cc8-8613-709494ab6a3e) |
+| 予約一覧 | 時間指定予約 |
+| ![予約一覧](https://github.com/user-attachments/assets/2a367b73-f145-4186-ad16-4e9e513a60f4) | ![時間指定予約](https://github.com/user-attachments/assets/da2b720f-7bb1-4b85-9daa-98c298b65840) |
 
 ## 機能
 
