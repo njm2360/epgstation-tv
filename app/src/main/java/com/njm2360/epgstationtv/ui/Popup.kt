@@ -1,7 +1,6 @@
 package com.njm2360.epgstationtv.ui
 
 import android.animation.ObjectAnimator
-import android.app.Activity
 import android.app.Dialog
 import android.content.Context
 import android.graphics.Color
@@ -62,13 +61,13 @@ private fun Context.popup(title: CharSequence?, body: View, widthDp: Int, keys: 
     }
     val guide = shownKeyGuide()
     val parentPanel = shownPanels.lastOrNull { it.context === this }
-    // 番組内容はActivityと別のウィンドウなので、画面はキーガイドから求める。キーガイドの無い再生・視聴画面ではActivityのウィンドウを使う
-    val screen: View = (guide?.rootView ?: (this as Activity).window.decorView).findViewById(android.R.id.content)
+    // 番組内容はActivityと別のウィンドウなので、画面はキーガイドから求める。キーガイドの無い再生・視聴画面は、映像の上に出している帯だけが暗くなるので暗くしない
+    val screen: View? = guide?.rootView?.findViewById(android.R.id.content)
     val bottomInset = guide?.height ?: 0
 
     /** 後ろがポップアップの場合は隠し、画面の場合は暗くする。INVISIBLEにするとカーソルの位置が失われるので、透明にする */
     fun setBehind(open: Boolean) {
-        if (parentPanel == null) screen.setDimmed(open, bottomInset)
+        if (parentPanel == null) screen?.setDimmed(open, bottomInset)
         else parentPanel.animate().alpha(if (open) 0f else 1f).setDuration(if (open) OPEN_MS else CLOSE_MS)
     }
     panel.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
