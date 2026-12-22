@@ -189,11 +189,11 @@ class LiveActivity : PlayerActivity() {
         recordItem(),
     ) + super.submenuItems() + listOf(
         "3桁入力選局" to if (columns.isEmpty()) null else ::showNumberInput,
-        "枝番選局" to columns.firstOrNull { it.channelId == channelId }?.let { { showBranches(it.networkId) } },
+        "サブチャンネル選局" to columns.firstOrNull { it.channelId == channelId }?.let { { showSubchannels(it.networkId) } },
     )
 
     /** 視聴中の局のチャンネルの一覧。サブチャンネルが番組を放送していない場合も、1項目の一覧を出す */
-    private fun showBranches(networkId: Int) = showStations("枝番選局") { it.networkId == networkId }
+    private fun showSubchannels(networkId: Int) = showStations("サブチャンネル選局") { it.networkId == networkId }
 
     /** 番組を放送していないサブチャンネルも選べる */
     private fun showNumberInput() = showInput("3桁入力選局", "", InputType.TYPE_CLASS_NUMBER) { number ->
@@ -368,7 +368,7 @@ class LiveActivity : PlayerActivity() {
         val paint = label(17f).paint
         showMenu(title, stations.map { column ->
             val text = SpannableStringBuilder("${column.number} ${column.name}\t")
-            if (column.channelId in recording) text.append("録画中 ", ForegroundColorSpan(MARK_RED), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            if (column.channelId in recording) text.append("● ", ForegroundColorSpan(MARK_RED), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
             text.append(column.programAt(now)?.let { programName(it.name) } ?: "")
             text.setSpan(TabStopSpan.Standard(dp(LIST_NAME_DP)), 0, text.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
             // タブのある行はTextViewが末尾を省略しない
@@ -441,13 +441,14 @@ class LiveActivity : PlayerActivity() {
         logoView = ImageView(this)
         keyText = label(18f, Color.WHITE).apply {
             gravity = Gravity.CENTER
-            background = rounded(BAND_COLOR, 2)
+            background = rounded(BAND_COLOR, 2, ROW_LINE_COLOR)
         }
         // 番組名の文字によって高さが変わると、選局のたびに表示がずれる
         titleText = titleLabel().apply { isFallbackLineSpacing = false }
-        channelText = label(16f, BAND_COLOR)
-        periodText = label(16f, BAND_COLOR)
-        recordingMark = mark("録画中", MARK_RED)
+        channelText = timeBarLabel(16f)
+        periodText = timeBarLabel(16f)
+        // MARK_REDは暗い帯の上では見えにくい
+        recordingMark = label(16f, 0xFFFF5A4D.toInt()).apply { text = "●" }
         stateText = stateLabel(16f)
         val station = LinearLayout(this).apply {
             gravity = Gravity.CENTER_VERTICAL

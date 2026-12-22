@@ -104,9 +104,10 @@ abstract class PlayerActivity : AppCompatActivity() {
         }
     }
 
+    /** 下端に向けて映像に溶け込む黒の帯。上から2/3までに文字を置く。2/3までは、白い映像の上でも白い文字のコントラスト比が4.5以上になる濃さにする */
     private fun buildTimeBar() = TimeBar().apply {
-        background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(0xF2F4F5F6.toInt(), 0xF2C9CDD1.toInt()))
-        setPadding(dp(32), dp(16), dp(32), dp(20))
+        background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(0xE6000000.toInt(), 0xCC000000.toInt(), 0xB3000000.toInt(), Color.TRANSPARENT))
+        setPadding(dp(32), dp(16), dp(32), dp(40))
         addView(buildTimeBarContent())
         visibility = View.GONE
     }
@@ -114,7 +115,9 @@ abstract class PlayerActivity : AppCompatActivity() {
     /** onCreateの中で1回呼ぶ */
     protected abstract fun buildTimeBarContent(): View
 
-    protected fun titleLabel() = label(22f).apply {
+    protected fun timeBarLabel(sizeSp: Float) = label(sizeSp, Color.WHITE)
+
+    protected fun titleLabel() = timeBarLabel(22f).apply {
         maxLines = 1
         ellipsize = TextUtils.TruncateAt.END
     }
@@ -135,14 +138,14 @@ abstract class PlayerActivity : AppCompatActivity() {
 
     protected abstract fun updateTimeBar()
 
-    protected fun showTimeBar() {
+    protected fun showTimeBar(durationMs: Long = TIME_BAR_MS) {
         timeBar.setOpen(true, slideFrom = timeBarSlide)
         updateTimeBar()
         handler.removeCallbacks(hideTimeBar)
-        if (!isTimeBarPinned()) handler.postDelayed(hideTimeBar, TIME_BAR_MS)
+        if (!isTimeBarPinned()) handler.postDelayed(hideTimeBar, durationMs)
     }
 
-    protected fun toggleTimeBar() = if (timeBar.isOpen) hideTimeBar.run() else showTimeBar()
+    protected fun toggleTimeBar() = if (timeBar.isOpen) hideTimeBar.run() else showTimeBar(TIME_BAR_KEY_MS)
 
     private val hideTimeBar: Runnable = Runnable {
         handler.removeCallbacks(hideTimeBar)
@@ -266,6 +269,9 @@ abstract class PlayerActivity : AppCompatActivity() {
     companion object {
         private const val STALL_MS = 500L
         private const val TIME_BAR_MS = 5_000L
+
+        /** キーで再生バーを出した場合の表示時間 */
+        private const val TIME_BAR_KEY_MS = 20_000L
         private const val TIME_BAR_CLOSE_MS = 250L
         private const val TIME_BAR_SLIDE_DP = 40
 

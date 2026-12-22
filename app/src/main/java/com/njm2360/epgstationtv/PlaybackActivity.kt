@@ -312,18 +312,18 @@ class PlaybackActivity : PlayerActivity() {
     /** 上に番組名、その下に左から再生状態・経過時間・再生位置・総再生時間 */
     override fun buildTimeBarContent(): View {
         stateMark = StateMarkView(this, RATES.size)
-        speedLabel = label(20f)
+        speedLabel = timeBarLabel(20f)
         errorText = stateLabel(20f).apply {
             text = "再生できません"
             visibility = View.GONE
         }
         titleText = titleLabel()
-        startText = label(20f)
-        endText = label(20f)
+        startText = timeBarLabel(20f)
+        endText = timeBarLabel(20f)
         progress = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
             max = 1000
-            progressTintList = ColorStateList.valueOf(MARK_BLUE)
-            progressBackgroundTintList = ColorStateList.valueOf(0xFF8E9399.toInt())
+            progressTintList = ColorStateList.valueOf(0xFFFFFFFF.toInt())
+            progressBackgroundTintList = ColorStateList.valueOf(0x66FFFFFF)
         }
         val bottom = LinearLayout(this).apply {
             gravity = Gravity.CENTER_VERTICAL
