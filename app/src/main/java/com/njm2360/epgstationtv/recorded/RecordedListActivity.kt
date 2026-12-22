@@ -344,7 +344,8 @@ class RecordedListActivity : AppCompatActivity() {
             (if (r.isProtected) "プロテクト解除" else "プロテクト設定") to { setProtected(r, !r.isProtected) }.enabledIf(single),
             (if (grouped) "全番組表示へ" else "まとめ表示へ") to {
                 grouped = !grouped
-                rebuild(mainCursorKey = if (row.isGroup) null else row.key)
+                // カーソルの番組（まとめ番組では最後に録画した番組）を含む行に置く
+                rebuild(cursorId = r.id)
             }.enabledIf(!selecting && groupRuleId == null && tabs[tab].first != LATEST_TAB),
             if (selecting) "選択を取り消す" to {
                 selected.clear()
