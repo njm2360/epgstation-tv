@@ -2,7 +2,7 @@ package com.njm2360.epgstationtv
 
 import android.content.Context
 
-/** 視聴の状態と、一度だけ出すお知らせの記録。EPGStationに保存するAPIが無いので本体に持つ */
+/** 視聴の状態と設定、一度だけ出すお知らせの記録。EPGStationに保存するAPIが無いので本体に持つ */
 class ViewingStore(context: Context) {
     private val prefs = context.getSharedPreferences("viewing", Context.MODE_PRIVATE)
 
