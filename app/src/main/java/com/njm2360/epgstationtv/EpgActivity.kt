@@ -480,7 +480,7 @@ class EpgActivity : AppCompatActivity() {
         // 1局表示は列の見出しが日付なので、タブを隠す。見出しの高さを保つため、GONEにしない
         dayTabs.visibility = if (grid.channel == null) View.VISIBLE else View.INVISIBLE
         val p = cursorProgram()
-        periodText.text = p?.let { TextUtils.concat(formatDateColored(it.startAt, "M月d日(E)"), "\n${formatTime(it.startAt)}～${formatTime(it.endAt)}") } ?: ""
+        periodText.text = p?.let { formatPeriodLines(it.startAt, it.endAt) } ?: ""
         infoText.text = p?.let { program ->
             SpannableStringBuilder(programName(program.name)).apply {
                 if (program.description.isNotBlank()) append("\n").append(program.description.take(INFO_DESCRIPTION_CHARS), ForegroundColorSpan(0xFF4A4E52.toInt()), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)

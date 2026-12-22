@@ -623,7 +623,7 @@ class RecordedListActivity : AppCompatActivity() {
         }
     }
 
-    private fun channelText(r: Recorded) = "地上D ${channels[r.channelId]?.number.orEmpty()}"
+    private fun channelText(r: Recorded) = "$BROADCAST_LABEL ${channels[r.channelId]?.number.orEmpty()}"
 
     companion object {
         private const val TAG = "RecordedList"
@@ -648,7 +648,7 @@ class RecordedListActivity : AppCompatActivity() {
 /** 録画一覧と再生画面に共通の番組内容 */
 fun Context.showRecordedDescription(r: Recorded, channel: Channel?) {
     val header = listOf(
-        "地上D ${channel?.let { "${it.number} ${it.name}" }.orEmpty()}",
+        "$BROADCAST_LABEL ${channel?.let { "${it.number} ${it.name}" }.orEmpty()}",
         formatDate(r.startAt, "yyyy/M/d(E)"),
         "録画開始${formatTime(r.startAt)}",
         "録画時間${formatLength(r)}",
@@ -656,10 +656,7 @@ fun Context.showRecordedDescription(r: Recorded, channel: Channel?) {
     showDescription(r.name, header.joinToString("　"), r.description, r.extended)
 }
 
-private fun formatLength(r: Recorded): String {
-    val minutes = (r.endAt - r.startAt) / MINUTE
-    return "%d:%02d".format(minutes / 60, minutes % 60)
-}
+private fun formatLength(r: Recorded) = formatHourMinute((r.endAt - r.startAt) / MINUTE)
 
 /** 四角に文字を入れたマーク。大きさは置く側で決める */
 private fun Context.mark(text: String, color: Int) = label(14f, Color.WHITE).apply {

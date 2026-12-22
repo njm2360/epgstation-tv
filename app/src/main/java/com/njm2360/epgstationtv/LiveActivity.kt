@@ -486,7 +486,7 @@ class LiveActivity : PlayerActivity() {
         // 3桁番号の上2桁がリモコンの数字ボタンの番号
         keyText.text = column?.number?.dropLast(1)?.trimStart('0')
         keyText.visibility = if (column == null) View.INVISIBLE else View.VISIBLE
-        channelText.text = column?.let { "地上D ${it.number}" }
+        channelText.text = column?.let { "$BROADCAST_LABEL ${it.number}" }
         titleText.text = program?.let { programName(it.name) }
         periodText.text = program?.let { "${formatTime(it.startAt)}～${formatTime(it.endAt)}" }
         recordingMark.visibility = if (recordingReserve(now) != null) View.VISIBLE else View.GONE

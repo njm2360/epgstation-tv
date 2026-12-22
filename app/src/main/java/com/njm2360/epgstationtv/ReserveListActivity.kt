@@ -333,8 +333,8 @@ class ReserveListActivity : AppCompatActivity() {
 
     private fun bindRow(views: RowViews, row: Row) {
         views.bar.setBackgroundColor(if (mode == Mode.CONFLICT && row.reserve?.id == targetId) MARK_BLUE else 0xFF3C4044.toInt())
-        views.dateTime.text = TextUtils.concat(formatDateColored(row.startAt, "M月d日(E)"), "\n${formatTime(row.startAt)}～${formatTime(row.endAt)}")
-        views.channel.text = "地上D\n${channels[row.channelId]?.number.orEmpty()}"
+        views.dateTime.text = formatPeriodLines(row.startAt, row.endAt)
+        views.channel.text = "$BROADCAST_LABEL\n${channels[row.channelId]?.number.orEmpty()}"
         views.name.text = programName(row.name)
         val type = typeOf(row)
         setMark(views.repeatMark, type.mark, MARK_BLUE)

@@ -2,12 +2,16 @@ package com.njm2360.epgstationtv
 
 import android.text.Spannable
 import android.text.SpannableString
+import android.text.TextUtils
 import android.text.style.ForegroundColorSpan
 import android.widget.TextView
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
 import java.util.Locale
+
+/** 放送種別。チャンネル番号の前に出す */
+const val BROADCAST_LABEL = "地上D"
 
 private const val SATURDAY_COLOR = 0xFF1E5BC6.toInt()
 private const val SUNDAY_COLOR = 0xFFD0281E.toInt()
@@ -35,7 +39,14 @@ fun formatPeriod(startAt: Long, endAt: Long) = "${formatDate(startAt)} ${formatT
 
 /** 予約の文の日時。「12月21日(月) 8:00～8:15」 */
 fun formatReservePeriod(startAt: Long, endAt: Long) =
-    "${SimpleDateFormat("M月d日(E)", Locale.JAPAN).format(Date(startAt))} ${formatTime(startAt)}～${formatTime(endAt)}"
+    "${formatDate(startAt, "M月d日(E)")} ${formatTime(startAt)}～${formatTime(endAt)}"
+
+/** 日付と時間帯の2行 */
+fun formatPeriodLines(startAt: Long, endAt: Long): CharSequence =
+    TextUtils.concat(formatDateColored(startAt, "M月d日(E)"), "\n${formatTime(startAt)}～${formatTime(endAt)}")
+
+/** h:mm */
+fun formatHourMinute(minutes: Long) = "%d:%02d".format(minutes / 60, minutes % 60)
 
 const val MINUTE = 60_000L
 const val HOUR = 60 * MINUTE
@@ -70,7 +81,4 @@ fun TextView.showRemaining(bytes: Long?) {
 private fun recordableMinutes(bytes: Long) = bytes * 8 / 16_600_000 / 60
 
 /** 録画できる時間（h:mm） */
-fun formatRecordable(bytes: Long): String {
-    val minutes = recordableMinutes(bytes)
-    return "%d:%02d".format(minutes / 60, minutes % 60)
-}
+fun formatRecordable(bytes: Long) = formatHourMinute(recordableMinutes(bytes))

@@ -57,7 +57,7 @@ private fun Context.showTimeSettings(initial: TimeSlot, channels: List<Pair<Long
         // 毎週予約の日は曜日で決まる
         SettingRow("録画日", { if (slot.week == 0) TextUtils.concat("◀　", formatDateColored(slot.startAt, "M月d日(E)"), "　▶") else "ー　ー" }, side = ::moveDay),
         SettingRow("毎週予約設定", { weekLabel(slot.week, sameDay()) }),
-        SettingRow("放送種別／チャンネル", { "◀　地上D ${channel()?.let { "${it.number} ${it.name}" }.orEmpty()}　▶" }, side = ::moveChannel),
+        SettingRow("放送種別／チャンネル", { "◀　$BROADCAST_LABEL ${channel()?.let { "${it.number} ${it.name}" }.orEmpty()}　▶" }, side = ::moveChannel),
         SettingRow(
             "開始時刻", { "◀　${formatTime(slot.startAt)}　▶" },
             repeatSide = { setStart(stepQuarter(slot.startAt, it)) }, side = { setStart(slot.startAt + it * MINUTE) },

@@ -58,7 +58,7 @@ fun Activity.showProgramDetail(
         orientation = LinearLayout.VERTICAL
         background = rounded(0xFFFFFFFF.toInt(), 2, ROW_LINE_COLOR)
         setPadding(dp(24), dp(16), dp(24), dp(16))
-        addView(label(17f).apply { text = "${formatReservePeriod(p.startAt, p.endAt)}　地上D ${column.number}　${column.name}" })
+        addView(label(17f).apply { text = "${formatReservePeriod(p.startAt, p.endAt)}　$BROADCAST_LABEL ${column.number}　${column.name}" })
         if (attributes.isNotEmpty()) addView(label(16f, MARK_GREY).apply { text = attributes.joinToString("　") })
         addView(label(20f).apply {
             text = programName(p.name)
