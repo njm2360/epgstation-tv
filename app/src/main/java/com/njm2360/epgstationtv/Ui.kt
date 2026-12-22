@@ -164,20 +164,16 @@ fun TextView.linePitch(pitchDp: Int) {
     lineHeight = context.dp(pitchDp)
 }
 
+/** 文字を横に縮めて、幅[widthPx]に収める */
+fun TextView.fitTextWidth(widthPx: Int) {
+    textScaleX = 1f
+    textScaleX = minOf(1f, widthPx / text.lines().maxOf { paint.measureText(it) }.coerceAtLeast(1f))
+}
+
 fun Context.rounded(color: Int, radiusDp: Int, strokeColor: Int? = null) = GradientDrawable().apply {
     setColor(color)
     cornerRadius = dp(radiusDp).toFloat()
     strokeColor?.let { setStroke(dp(1), it) }
-}
-
-/** 予約・録画の状態マーク */
-fun Context.mark(text: String, color: Int) = label(14f, Color.WHITE).apply {
-    this.text = text
-    gravity = Gravity.CENTER
-    background = rounded(color, 2)
-    setPadding(dp(4), dp(2), dp(4), dp(2))
-    minWidth = dp(24)
-    layoutParams = LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { rightMargin = dp(4) }
 }
 
 /** 上端に見出し、下端にキーガイドを置き、[content]を間に広げる */

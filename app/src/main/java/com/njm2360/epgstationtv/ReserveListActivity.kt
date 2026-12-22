@@ -286,11 +286,11 @@ class ReserveListActivity : AppCompatActivity() {
             linePitch(19)
             layoutParams = LinearLayout.LayoutParams(dp(widthDp), MATCH_PARENT)
         }
-        fun mark() = label(16f, Color.WHITE).apply {
+        fun markLabel() = label(16f, Color.WHITE).apply {
             gravity = Gravity.CENTER
             maxLines = 2
             linePitch(17)
-            layoutParams = LinearLayout.LayoutParams(dp(MARK_WIDTH), dp(36)).apply { leftMargin = dp(6) }
+            layoutParams = LinearLayout.LayoutParams(dp(MARK_WIDTH_DP), dp(36)).apply { leftMargin = dp(6) }
         }
         val dateTime = twoLines(150)
         val channel = twoLines(72)
@@ -300,9 +300,9 @@ class ReserveListActivity : AppCompatActivity() {
             linePitch(19)
             ellipsize = TextUtils.TruncateAt.END
         }
-        val repeatMark = mark()
-        val statusMark = mark()
-        val methodMark = mark()
+        val repeatMark = markLabel()
+        val statusMark = markLabel()
+        val methodMark = markLabel()
         val bar = View(this)
         val root = LinearLayout(this).apply {
             gravity = Gravity.CENTER_VERTICAL
@@ -363,9 +363,7 @@ class ReserveListActivity : AppCompatActivity() {
         view.text = text
         view.setTextColor(textColor)
         view.background = rounded(color, 2)
-        view.textScaleX = 1f
-        val widest = text.lines().maxOf { view.paint.measureText(it) }
-        view.textScaleX = minOf(1f, (dp(MARK_WIDTH) - dp(4)) / widest.coerceAtLeast(1f))
+        view.fitTextWidth(dp(MARK_WIDTH_DP) - dp(4))
     }
 
     companion object {
@@ -376,7 +374,7 @@ class ReserveListActivity : AppCompatActivity() {
         private const val EXTRA_END = "end"
         private const val EXTRA_NAME = "name"
         private const val EXTRA_PROGRAM_ID = "program_id"
-        private const val MARK_WIDTH = 40
+        private const val MARK_WIDTH_DP = 40
 
         private fun screenIntent(context: Context, mode: Mode, id: Int) =
             Intent(context, ReserveListActivity::class.java).putExtra(EXTRA_MODE, mode.name).putExtra(EXTRA_ID, id)

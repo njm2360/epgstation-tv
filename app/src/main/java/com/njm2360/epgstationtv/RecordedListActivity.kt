@@ -661,11 +661,18 @@ private fun formatLength(r: Recorded): String {
     return "%d:%02d".format(minutes / 60, minutes % 60)
 }
 
+/** 四角に文字を入れたマーク。大きさは置く側で決める */
+private fun Context.mark(text: String, color: Int) = label(14f, Color.WHITE).apply {
+    this.text = text
+    gravity = Gravity.CENTER
+    background = rounded(color, 2)
+    setPadding(dp(4), dp(2), dp(4), dp(2))
+}
+
 /** 文字のマーク。文字を横に縮めて、決まった大きさの枠に入れる。[isSheets]はまとめ番組のマークで、重ねた紙の形にする */
 private fun Context.textMark(text: String, color: Int, isSheets: Boolean) = mark(text, color).apply {
-    val lines = text.lines()
     // 2行のマークも1行のマークと同じ高さにする
-    if (lines.size > 1) {
+    if (text.lines().size > 1) {
         textSize = 11f
         linePitch(11)
     }
@@ -676,7 +683,7 @@ private fun Context.textMark(text: String, color: Int, isSheets: Boolean) = mark
     }
     // 左右の余白は文字を縮めて空ける。paddingにすると、文字幅の端数で最後の文字が折り返す
     setPadding(0, 0, 2 * step, 2 * step)
-    textScaleX = minOf(1f, (dp(TEXT_MARK_WIDTH_DP) - dp(4) - 2 * step) / lines.maxOf { paint.measureText(it) })
+    fitTextWidth(dp(TEXT_MARK_WIDTH_DP) - dp(4) - 2 * step)
 }
 
 private const val TEXT_MARK_WIDTH_DP = 40
