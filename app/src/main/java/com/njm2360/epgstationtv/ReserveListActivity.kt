@@ -9,8 +9,6 @@ import android.view.Gravity
 import android.view.KeyEvent
 import android.view.View
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
-import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
-import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
@@ -34,7 +32,7 @@ class ReserveListActivity : AppCompatActivity() {
         val methodMark: TextView,
     ) : PagedRowViews
 
-    /** [reserve]は予約が0件の毎週予約の行ではnull。[repeatRule]は予約一覧の毎週予約の行だけ。日時と番組名は表示用で、予約の値とは限らない */
+    /** [reserve]は予約が0件の毎週予約の行ではnull。[repeatRule]は予約一覧の毎週予約の行だけ。日時と番組名は表示用で、予約の値とは限らない。[conflict]は重複している予約 */
     private class Row(
         val reserve: Reserve?,
         val repeatRule: Rule?,
@@ -43,14 +41,14 @@ class ReserveListActivity : AppCompatActivity() {
         val endAt: Long,
         val name: String,
         val seriesEnd: Boolean = false,
-        val isConflict: Boolean = false,
+        val conflict: Reserve? = null,
     ) : PagedRow {
-        constructor(r: Reserve) : this(r, null, r.channelId, r.startAt, r.endAt, r.name, isConflict = r.isConflict)
+        constructor(r: Reserve) : this(r, null, r.channelId, r.startAt, r.endAt, r.name, conflict = r.takeIf { it.isConflict })
 
         /** 毎週予約の行。[reserves]は開始日時順。先の回だけが重複していても重複とする。どの回かは毎週一覧で分かる */
         constructor(reserves: List<Reserve>, repeatRule: Rule) : this(
             reserves[0], repeatRule, reserves[0].channelId, reserves[0].startAt, reserves[0].endAt, reserves[0].name,
-            isConflict = reserves.any { it.isConflict },
+            conflict = reserves.firstOrNull { it.isConflict },
         )
 
         override val key get() = repeatRule?.let { "rule${it.id}" } ?: "reserve${reserve!!.id}"
@@ -77,7 +75,6 @@ class ReserveListActivity : AppCompatActivity() {
 
     private lateinit var remainingText: TextView
     private lateinit var titleText: TextView
-    private lateinit var countText: TextView
     private lateinit var list: PagedList<Row, RowViews>
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -192,14 +189,18 @@ class ReserveListActivity : AppCompatActivity() {
         val run = ::update
         val change = changeAction(r, rule ?: rules[r?.ruleId], worker, run)
         val stop = r?.takeIf { it.isRecordingAt(System.currentTimeMillis()) }?.let { stopItem(it, run) }
-        if (rule != null) return showMenu(null, listOf(
+        val conflict = row.conflict?.takeIf { stop == null }?.let { "予約重複確認" to { startActivity(conflictIntent(this, it)) } }
+        if (rule != null) return showMenu(null, listOfNotNull(
+            conflict,
             stop ?: ("修正" to change!!),
             "毎週一覧" to { startActivity(screenIntent(this, Mode.WEEKLY, rule.id)) },
         ))
         r!!
         when {
-            mode == Mode.LIST && change != null -> showMenu(null, listOf(stop ?: ("修正" to change)))
-            mode == Mode.LIST -> showReserveEdit(r, rules[r.ruleId], worker, run)
+            mode == Mode.LIST -> {
+                val edit = { showReserveEdit(r, rules[r.ruleId], worker, run) }
+                if (change == null && conflict == null) edit() else showMenu(null, listOfNotNull(conflict, stop ?: ("修正" to (change ?: edit))))
+            }
             mode == Mode.WEEKLY && r.isConflict -> startActivity(conflictIntent(this, r))
             mode == Mode.WEEKLY -> showMenu(null, listOf(stop ?: skipItem(r, run)))
             else -> {
@@ -273,23 +274,8 @@ class ReserveListActivity : AppCompatActivity() {
             Key.OK to "決定", Key.REWIND to "前ページ", Key.FAST_FORWARD to "次ページ",
             Key.MENU to "サブメニュー", Key.BACK to "戻る",
         ) else keyGuide(Key.OK to "決定", Key.REWIND to "前ページ", Key.BACK to "戻る", Key.FAST_FORWARD to "次ページ")
-        countText = label(16f).apply {
-            gravity = Gravity.END
-            linePitch(18)
-        }
         titleText = screenTitle(mode.title)
-        val title = FrameLayout(this).apply {
-            addView(titleText, FrameLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT, Gravity.START or Gravity.TOP))
-            if (mode == Mode.LIST) addView(LinearLayout(this@ReserveListActivity).apply {
-                addView(label(16f).apply {
-                    text = "予約登録数\nおまかせ予約"
-                    linePitch(18)
-                })
-                addView(countText, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { leftMargin = dp(16) })
-            }, FrameLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT, Gravity.CENTER_HORIZONTAL or Gravity.TOP))
-        }
-        // 2行の件数の1行目を画面名にそろえ、2行目は下に出す
-        setContentView(screen(header(title, remainingText).apply { gravity = Gravity.TOP }, list.view, keys))
+        setContentView(screen(header(titleText, remainingText), list.view, keys))
         list.showMessage("読み込み中")
     }
 
@@ -338,8 +324,7 @@ class ReserveListActivity : AppCompatActivity() {
     }
 
     private fun render() {
-        val auto = list.rows.count { typeOf(it) == ReserveType.AUTO && !isTimeSpecified(it) }
-        countText.text = "${list.rows.size - auto}\n$auto"
+        if (mode == Mode.LIST) titleText.text = "${mode.title}(${list.rows.size})"
         if (mode == Mode.WEEKLY) rules[targetId]?.let { titleText.text = "${mode.title}　${it.keyword}" }
         list.render()
     }
@@ -361,7 +346,7 @@ class ReserveListActivity : AppCompatActivity() {
             r.isMissedAt(now) -> setMark(views.statusMark, "未実行", MARK_GREY)
             r.isRecordingAt(now) -> setMark(views.statusMark, "●", Color.TRANSPARENT, MARK_RED)
             r.isSkip -> setMark(views.statusMark, "予約\n実行切", MARK_GREY)
-            row.isConflict -> setMark(views.statusMark, "重複", MARK_RED)
+            row.conflict != null -> setMark(views.statusMark, "重複", MARK_RED)
             isTimeChanged(r) -> setMark(views.statusMark, "変更\n可", MARK_BLUE)
             else -> setMark(views.statusMark, "録画\n可能", MARK_BLUE)
         }
