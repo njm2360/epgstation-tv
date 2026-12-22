@@ -61,9 +61,9 @@ class RecordedListActivity : AppCompatActivity() {
             root.setBackgroundColor(blendColor(ROW_COLOR, CURSOR_COLOR, t))
             // サムネイルの大きさが変わっても右の列をそろえる
             (thumb.layoutParams as LinearLayout.LayoutParams).apply {
-                width = ((66 + (130 - 66) * t) * density).roundToInt()
+                width = ((THUMB_WIDTH_DP + (FOCUSED_THUMB_WIDTH_DP - THUMB_WIDTH_DP) * t) * density).roundToInt()
                 this.height = height
-                rightMargin = ((8 + 130) * density).roundToInt() - width
+                rightMargin = ((FOCUSED_THUMB_WIDTH_DP + THUMB_GAP_DP) * density).roundToInt() - width
             }
             compact.alpha = (1 - 2 * t).coerceAtLeast(0f)
             expanded.alpha = (2 * t - 1).coerceAtLeast(0f)
@@ -520,7 +520,7 @@ class RecordedListActivity : AppCompatActivity() {
             gravity = Gravity.TOP
             visibility = View.GONE
             layoutParams = LinearLayout.LayoutParams(MATCH_PARENT, dp(ROW_HEIGHT_DP)).apply { bottomMargin = dp(2) }
-            addView(thumb, LinearLayout.LayoutParams(dp(66), dp(ROW_HEIGHT_DP)))
+            addView(thumb, LinearLayout.LayoutParams(dp(THUMB_WIDTH_DP), dp(ROW_HEIGHT_DP)))
             addView(column, LinearLayout.LayoutParams(0, MATCH_PARENT, 1f))
         }
         return RowViews(root, thumb, image, noImage, marks, compact, date, channel, name, expanded, expandedDate, expandedName, detail)
@@ -609,7 +609,7 @@ class RecordedListActivity : AppCompatActivity() {
         if (thumbnailId == null || thumbnails.get(thumbnailId) != null || !loadingThumbnails.add(thumbnailId)) return
         thumbnailWorker.execute {
             val bitmap = try {
-                Api.thumbnail(thumbnailId, dp(130))
+                Api.thumbnail(thumbnailId, dp(FOCUSED_THUMB_WIDTH_DP))
             } catch (e: Exception) {
                 thumbnailWorker.logWarning("thumbnail $thumbnailId", e)
                 null
@@ -635,6 +635,13 @@ class RecordedListActivity : AppCompatActivity() {
 
         /** カーソルの無い行の高さ。カーソルの行は2行分 */
         private const val ROW_HEIGHT_DP = 37
+
+        /** カーソルの無い行とカーソルの行のサムネイルの幅 */
+        private const val THUMB_WIDTH_DP = 66
+        private const val FOCUSED_THUMB_WIDTH_DP = 130
+
+        /** カーソルの行のサムネイルと右の列の間 */
+        private const val THUMB_GAP_DP = 8
 
         /** 「✓」「未」「●」、文字のマーク、錠前の位置の幅 */
         private val MARK_SLOTS_DP = listOf(24, 24, 16, TEXT_MARK_WIDTH_DP, 18)
