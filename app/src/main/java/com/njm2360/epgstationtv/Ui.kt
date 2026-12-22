@@ -20,6 +20,7 @@ import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.widget.LinearLayout
 import android.widget.TextClock
 import android.widget.TextView
+import android.widget.Toast
 
 const val TEXT_COLOR = 0xFF000000.toInt()
 const val CURSOR_COLOR = 0xFFF5C342.toInt()
@@ -53,6 +54,8 @@ const val POPUP_SCALE_FROM = 0.96f
 /** 出るものは減速、消えるものは加速 */
 val ENTER_INTERPOLATOR = DecelerateInterpolator()
 val LEAVE_INTERPOLATOR = AccelerateInterpolator()
+
+fun Context.toast(text: CharSequence) = Toast.makeText(this, text, Toast.LENGTH_LONG).show()
 
 fun Context.dp(value: Int) = (value * resources.displayMetrics.density).toInt()
 

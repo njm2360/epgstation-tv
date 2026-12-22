@@ -3,7 +3,6 @@ package com.njm2360.epgstationtv
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
-import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -58,7 +57,7 @@ class Worker(private val activity: AppCompatActivity, private val tag: String) {
             action()
         } catch (e: Exception) {
             logError("update", e)
-            post { Toast.makeText(activity, errorText, Toast.LENGTH_LONG).show() }
+            post { activity.toast(errorText) }
         }
         reload()
     }

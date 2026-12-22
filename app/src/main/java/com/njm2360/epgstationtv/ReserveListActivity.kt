@@ -11,7 +11,6 @@ import android.view.View
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.widget.LinearLayout
 import android.widget.TextView
-import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 import java.util.Calendar
 
@@ -251,7 +250,7 @@ class ReserveListActivity : AppCompatActivity() {
             worker.logError("retry reserve", e)
             "予約できません"
         }
-        worker.post { Toast.makeText(this, text, Toast.LENGTH_LONG).show() }
+        worker.post { toast(text) }
     }
 
     // ----表示----

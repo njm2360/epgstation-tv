@@ -22,7 +22,6 @@ import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
-import android.widget.Toast
 import androidx.annotation.OptIn
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
@@ -198,7 +197,7 @@ class LiveActivity : PlayerActivity() {
     /** 番組を放送していないサブチャンネルも選べる */
     private fun showNumberInput() = showInput("3桁入力選局", "", InputType.TYPE_CLASS_NUMBER) { number ->
         val column = columns.firstOrNull { it.number == number.trim().padStart(3, '0') }
-        if (column == null) Toast.makeText(this, "放送局がありません", Toast.LENGTH_LONG).show() else select(column.channelId)
+        if (column == null) toast("放送局がありません") else select(column.channelId)
     }
 
     /** 視聴中に切れた場合は、録画がチューナーを使ったかを確かめて選局し直す。選局の失敗は[reason]を表示する */
@@ -223,7 +222,7 @@ class LiveActivity : PlayerActivity() {
                 val recording = recordingReserves(now)
                 val started = recording.firstOrNull()?.takeIf { now < it.startAt + RECORDING_START_MS }
                 if (started == null || recording.any { it.channelId == id }) return@post select(id)
-                Toast.makeText(this, "録画が始まるため、録画する放送局に切り替えました", Toast.LENGTH_LONG).show()
+                toast("録画が始まるため、録画する放送局に切り替えました")
                 select(started.channelId)
             }
         }
@@ -302,7 +301,7 @@ class LiveActivity : PlayerActivity() {
         override fun onInput(number: Boolean, value: String) =
             showInput("文字入力", value, if (number) InputType.TYPE_CLASS_NUMBER else InputType.TYPE_CLASS_TEXT) { bml?.submitInput(it) }
 
-        override fun onError(message: String) = Toast.makeText(this@LiveActivity, message, Toast.LENGTH_LONG).show()
+        override fun onError(message: String) = toast(message)
 
         override fun onTune(networkId: Int, serviceId: Int) {
             // MirakurunのサービスIDの付け方
@@ -312,7 +311,7 @@ class LiveActivity : PlayerActivity() {
 
         override fun onUnavailable() {
             closeBml()
-            Toast.makeText(this@LiveActivity, "データ放送を表示できません", Toast.LENGTH_LONG).show()
+            toast("データ放送を表示できません")
         }
     }
 
@@ -431,7 +430,7 @@ class LiveActivity : PlayerActivity() {
         if (reserveControl.reserves.none { it.channelId in shared && it.isRecordingAt(starting.first().startAt) }) {
             lines += "チューナーが足りない場合は録画する放送局に切り替わります"
         }
-        Toast.makeText(this, lines.reduce { text, line -> TextUtils.concat(text, "\n", line) }, Toast.LENGTH_LONG).show()
+        toast(lines.reduce { text, line -> TextUtils.concat(text, "\n", line) })
     }
 
     // ----番組情報の表示とキー----

@@ -17,7 +17,6 @@ import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.TextView
-import android.widget.Toast
 import androidx.annotation.OptIn
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
@@ -128,7 +127,7 @@ class PlaybackActivity : PlayerActivity() {
             worker.post { showRecordedDescription(recorded, channel) }
         } catch (e: Exception) {
             worker.logError("info", e)
-            worker.post { Toast.makeText(this, "番組内容を取得できません", Toast.LENGTH_LONG).show() }
+            worker.post { toast("番組内容を取得できません") }
         }
     }
 

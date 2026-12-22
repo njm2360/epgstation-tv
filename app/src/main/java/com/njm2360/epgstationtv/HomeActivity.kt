@@ -11,7 +11,6 @@ import android.view.Gravity
 import android.view.KeyEvent
 import android.widget.LinearLayout
 import android.widget.TextView
-import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 
 class HomeActivity : AppCompatActivity() {
@@ -202,7 +201,7 @@ class HomeActivity : AppCompatActivity() {
     private fun toggleNotify() = Updater.setNotifyOn(this, !Updater.notifyOn(this))
 
     // インストールの結果は画面を閉じた後にも届くので、アプリのContextで出す
-    private fun toast(text: String) = Toast.makeText(applicationContext, text, Toast.LENGTH_LONG).show()
+    private fun toast(text: String) = applicationContext.toast(text)
 
     private companion object {
         const val TAG = "Settings"

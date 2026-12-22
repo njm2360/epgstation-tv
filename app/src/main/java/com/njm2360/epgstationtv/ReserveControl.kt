@@ -2,7 +2,6 @@ package com.njm2360.epgstationtv
 
 import android.content.Context
 import android.content.Intent
-import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 
 /** 番組表とテレビの視聴画面に共通の、予約の状態と操作。[onChange]は予約の一覧が変わった時に呼ぶ。[onLoad]は[load]の最後に[worker]のスレッドで呼ぶ */
@@ -74,7 +73,7 @@ class ReserveControl(
 
     fun register(action: () -> Unit) = update("予約できません") {
         action()
-        worker.post { Toast.makeText(activity, "予約しました", Toast.LENGTH_LONG).show() }
+        worker.post { activity.toast("予約しました") }
     }
 
     fun edit(r: Reserve) = activity.showReserveEdit(r, rules[r.ruleId], worker) { action ->

@@ -2,7 +2,6 @@ package com.njm2360.epgstationtv
 
 import android.content.Context
 import android.text.TextUtils
-import android.widget.Toast
 
 private const val QUARTER = 15 * MINUTE
 
@@ -22,7 +21,7 @@ fun Context.showTimeReserve(initial: TimeSlot, r: Reserve?, rule: Rule?, worker:
         }
     } catch (e: Exception) {
         worker.logError("channels", e)
-        worker.post { Toast.makeText(this, "放送局を取得できません", Toast.LENGTH_LONG).show() }
+        worker.post { toast("放送局を取得できません") }
     }
 }
 
@@ -79,7 +78,7 @@ private fun Context.showTimeSettings(initial: TimeSlot, channels: List<Pair<Long
         }
         if (index != rows.size) return@showSettings false
         val error = error()
-        if (error == null) apply(slot, channel()?.name.orEmpty()) else Toast.makeText(this, error, Toast.LENGTH_LONG).show()
+        if (error == null) apply(slot, channel()?.name.orEmpty()) else toast(error)
         error == null
     }
 }
