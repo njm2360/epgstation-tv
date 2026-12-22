@@ -37,6 +37,10 @@ fun formatPeriod(startAt: Long, endAt: Long) = "${formatDate(startAt)} ${formatT
 fun formatReservePeriod(startAt: Long, endAt: Long) =
     "${SimpleDateFormat("M月d日(E)", Locale.JAPAN).format(Date(startAt))} ${formatTime(startAt)}～${formatTime(endAt)}"
 
+const val MINUTE = 60_000L
+const val HOUR = 60 * MINUTE
+const val DAY = 24 * HOUR
+
 /** 正時に切り捨てる */
 fun floorHour(ms: Long) = Calendar.getInstance().apply {
     timeInMillis = ms

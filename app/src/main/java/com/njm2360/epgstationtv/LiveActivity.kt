@@ -546,16 +546,16 @@ class LiveActivity : PlayerActivity() {
         private const val SELECT_DELAY_MS = 800L
 
         /** 視聴が切れた原因を録画とみなす、録画の開始時刻からの時間 */
-        private const val RECORDING_START_MS = 60_000L
+        private const val RECORDING_START_MS = MINUTE
 
         /** 録画の開始を知らせる時間。EPGStationが録画のためにチューナーを使い始める、開始時刻の15秒前より長くする */
         private const val NOTICE_LEAD_MS = 30_000L
 
         /** 番組の延長や変更を反映する間隔 */
-        private const val REFRESH_INTERVAL_MS = 5 * 60_000L
+        private const val REFRESH_INTERVAL_MS = 5 * MINUTE
 
         /** 放送を休止している放送局も並べられるように、次の番組が入る長さにする */
-        private const val SCHEDULE_SPAN_MS = 12 * 60 * 60_000L
+        private const val SCHEDULE_SPAN_MS = 12 * HOUR
 
         /** [channelId]がnullの場合は前回の放送局 */
         fun start(activity: Activity, channelId: Long? = null) = start(activity, Intent(activity, LiveActivity::class.java).apply {

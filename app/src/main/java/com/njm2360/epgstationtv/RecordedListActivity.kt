@@ -657,7 +657,7 @@ fun Context.showRecordedDescription(r: Recorded, channel: Channel?) {
 }
 
 private fun formatLength(r: Recorded): String {
-    val minutes = (r.endAt - r.startAt) / 60_000
+    val minutes = (r.endAt - r.startAt) / MINUTE
     return "%d:%02d".format(minutes / 60, minutes % 60)
 }
 

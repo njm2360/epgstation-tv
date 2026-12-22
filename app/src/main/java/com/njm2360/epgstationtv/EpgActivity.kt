@@ -19,9 +19,7 @@ import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
-import com.njm2360.epgstationtv.EpgGridView.Companion.DAY
 import com.njm2360.epgstationtv.EpgGridView.Companion.DAY_MODES
-import com.njm2360.epgstationtv.EpgGridView.Companion.HOUR
 import com.njm2360.epgstationtv.EpgGridView.Companion.MODES
 import java.io.IOException
 
@@ -495,7 +493,6 @@ class EpgActivity : AppCompatActivity() {
         private const val TAG = "Epg"
         private const val KEY_ALL = "show_all"
         private const val KEY_CHANNELS = "channels"
-        private const val MINUTE = 60_000L
 
         /** 1局表示の表示日数 */
         private const val KEY_DAYS = "days"

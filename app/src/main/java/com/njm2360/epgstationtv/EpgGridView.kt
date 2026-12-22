@@ -421,7 +421,7 @@ class EpgGridView(context: Context) : FrameLayout(context) {
         else layouts.get(p.id) ?: buildLayout(p, cellPaint).also { layouts.put(p.id, it) }
         var line = layout.getLineForVertical(available.toInt())
         if (line > 0 && layout.getLineBottom(line) > available) line--
-        val minute = (p.startAt / 60_000 % 60).toInt()
+        val minute = (p.startAt / MINUTE % 60).toInt()
         // 文字を小さくした表示モードでは30分の枠に1行が収まらないことがある。1行目は枠の下端で切って描く
         canvas.save()
         canvas.clipRect(x, textTop, x + width, minOf(textTop + layout.getLineBottom(line), bottom))
@@ -494,7 +494,7 @@ class EpgGridView(context: Context) : FrameLayout(context) {
         canvas.drawPath(stripPath, stripBorder)
         val baseline = top + padding - cellPaint.ascent()
         // 枠と同じく、表示範囲の上端より前に始まった番組は分を書かない
-        if (p.startAt >= slotTop(cursorSlot)) canvas.drawText(MINUTES[(p.startAt / 60_000 % 60).toInt()], x + 1 + cut + padding, baseline, minutePaint)
+        if (p.startAt >= slotTop(cursorSlot)) canvas.drawText(MINUTES[(p.startAt / MINUTE % 60).toInt()], x + 1 + cut + padding, baseline, minutePaint)
         // 囲み文字を描くため、Canvas.drawTextでなくLayoutで描く。上下の余白が無いので、1行目の基準線は上端から-ascent
         val name = programName(p.name)
         val layout = StaticLayout.Builder.obtain(name, 0, name.length, cellPaint, (columnWidth - cut - minuteWidth - 2 * padding).toInt())
@@ -568,8 +568,6 @@ class EpgGridView(context: Context) : FrameLayout(context) {
 
         /** 1局表示の表示日数。時間数と文字の大きさは3・5・7・9チャンネルと同じ */
         val DAY_MODES = listOf(3, 5, 7, 8).zip(MODES) { days, m -> Mode(days, m.hours, m.textScale) }
-        const val HOUR = 3_600_000L
-        const val DAY = 24 * HOUR
 
         // cursorStartの値。動き始める前
         private const val WAITING = -1L

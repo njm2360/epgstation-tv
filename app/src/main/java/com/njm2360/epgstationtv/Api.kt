@@ -92,7 +92,7 @@ class Reserve(
         const val RECORDING_LEAD_MS = 20_000L
 
         /** EPGStationは10分ごとに番組情報を予約に反映するので、延長された番組は録画中でも終了時刻を過ぎる */
-        const val MISSED_AFTER_MS = 15 * 60_000L
+        const val MISSED_AFTER_MS = 15 * MINUTE
     }
 }
 

@@ -13,7 +13,6 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
-import com.njm2360.epgstationtv.EpgGridView.Companion.HOUR
 import java.util.Calendar
 
 /** 予約一覧。毎週一覧と予約重複確認も同じ行の形で並べる */
@@ -371,7 +370,6 @@ class ReserveListActivity : AppCompatActivity() {
 
     companion object {
         private const val TAG = "ReserveList"
-        private const val DAY = 24 * HOUR
         private const val EXTRA_MODE = "mode"
         private const val EXTRA_ID = "id"
         private const val EXTRA_START = "start"

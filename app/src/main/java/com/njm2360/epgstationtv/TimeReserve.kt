@@ -4,9 +4,7 @@ import android.content.Context
 import android.text.TextUtils
 import android.widget.Toast
 
-private const val MINUTE = 60_000L
 private const val QUARTER = 15 * MINUTE
-private const val DAY = 24 * 60 * MINUTE
 
 /** 修正する予約の内容。[rule]は手動の予約ではnull */
 fun timeSlot(r: Reserve, rule: Rule?) = TimeSlot(r.channelId, r.startAt, r.endAt, rule?.week ?: 0)
