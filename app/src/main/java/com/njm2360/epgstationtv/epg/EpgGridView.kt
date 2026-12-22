@@ -397,7 +397,7 @@ class EpgGridView(context: Context) : FrameLayout(context) {
         datePaint.color = Color.WHITE
         canvas.drawText(text, 0, weekday, x, baseline, datePaint)
         x += datePaint.measureText(text, 0, weekday)
-        datePaint.color = weekdayColor(top) ?: Color.WHITE
+        datePaint.color = weekdayColor(top, HEADER_SATURDAY_COLOR, HEADER_SUNDAY_COLOR) ?: Color.WHITE
         canvas.drawText(text, weekday, text.length, x, baseline, datePaint)
     }
 
@@ -584,6 +584,10 @@ class EpgGridView(context: Context) : FrameLayout(context) {
         /** JSTは時間単位の時差なので、UTCのまま30分で切り捨ててよい */
         private fun halfHourFloor(time: Long) = time / HALF_HOUR * HALF_HOUR
         private const val HEADER_COLOR = 0xFF46494D.toInt()
+
+        /** 見出しに書く土曜・日曜の文字色。[HEADER_COLOR]とのコントラスト比を4.5以上にする */
+        private const val HEADER_SATURDAY_COLOR = 0xFF8FBAFF.toInt()
+        private const val HEADER_SUNDAY_COLOR = 0xFFFF9E94.toInt()
         private const val LINE_COLOR = 0xFF8E9399.toInt()
         private const val EMPTY_COLOR = 0xFFD6D9DC.toInt()
         private val MINUTES = Array(60) { it.toString().padStart(2, '0') }

@@ -23,10 +23,10 @@ fun formatDateColored(ms: Long, pattern: String = "M/d(E)"): CharSequence {
     return text
 }
 
-/** 土曜は青、日曜は赤。平日はnull */
-fun weekdayColor(ms: Long) = when (Calendar.getInstance().apply { timeInMillis = ms }.get(Calendar.DAY_OF_WEEK)) {
-    Calendar.SATURDAY -> SATURDAY_COLOR
-    Calendar.SUNDAY -> SUNDAY_COLOR
+/** 土曜は[saturday]、日曜は[sunday]。既定は明るい地に書く青と赤。平日はnull */
+fun weekdayColor(ms: Long, saturday: Int = SATURDAY_COLOR, sunday: Int = SUNDAY_COLOR) = when (Calendar.getInstance().apply { timeInMillis = ms }.get(Calendar.DAY_OF_WEEK)) {
+    Calendar.SATURDAY -> saturday
+    Calendar.SUNDAY -> sunday
     else -> null
 }
 
