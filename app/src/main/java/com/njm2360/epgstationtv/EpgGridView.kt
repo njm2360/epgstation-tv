@@ -51,10 +51,8 @@ class EpgGridView(context: Context) : FrameLayout(context) {
     var reserveColors = emptyMap<Long, Int>()
         set(value) {
             field = value
-            synchronized(layouts) {
-                generation++
-                layouts.evictAll()
-            }
+            // 番組表を読み直した後にも設定されるので、番組情報が変わった枠もここで計算し直す
+            clearLayouts()
             cells.invalidate()
         }
 
@@ -112,6 +110,7 @@ class EpgGridView(context: Context) : FrameLayout(context) {
     private val dateFormat = SimpleDateFormat("dE", Locale.JAPAN)
     private val cellPaint = textPaint()
     private val minutePaint = textPaint().apply { typeface = Typeface.DEFAULT_BOLD }
+    private val markPaint = textPaint(Color.WHITE)
 
     /** 隠れた番組の帯の高さ */
     private var lineHeight = 0f
@@ -129,12 +128,15 @@ class EpgGridView(context: Context) : FrameLayout(context) {
 
     // 実機では1枠の配置計算に1ms以上かかり、時間帯を移すと70枠ほどになる。前後の時間帯は別スレッドで先に計算しておく
     private val layouts = LruCache<Long, StaticLayout>(512)
+
+    /** 番組名の前に「予」を書く枠の配置。キーは番組ID */
+    private val inlineMarkLayouts = HashMap<Long, StaticLayout>()
     private val prefetcher = Executors.newSingleThreadExecutor()
 
     // 別スレッドで使うので、文字の大きさを変える時は作り直す
     private var prefetchPaint = TextPaint(cellPaint)
 
-    // 予約更新と表示モードの変更で進める。古い予約・文字の大きさで計算した配置をキャッシュに入れないため
+    // 予約更新と表示モードの変更で進める。古い番組情報・文字の大きさで計算した配置をキャッシュに入れないため
     @Volatile private var generation = 0
 
     private val columnWidth get() = (width - 2 * scaleWidth) / mode.channels
@@ -182,15 +184,21 @@ class EpgGridView(context: Context) : FrameLayout(context) {
         scaleSpacing = scalePaint.fontSpacing / scaleTextSize
         cellPaint.textSize = sp(11f)
         minutePaint.textSize = sp(11f)
+        markPaint.textSize = sp(11f)
         logoHeight = context.dp(20) * headerScale
         lineHeight = cellPaint.fontSpacing + 2 * padding
         minuteWidth = minutePaint.measureText("00") + 2 * padding
         prefetchPaint = TextPaint(cellPaint)
+        clearLayouts()
+        cells.invalidate()
+    }
+
+    private fun clearLayouts() {
         synchronized(layouts) {
             generation++
             layouts.evictAll()
         }
-        cells.invalidate()
+        inlineMarkLayouts.clear()
     }
 
     /** 表示範囲が変わった場合は番組表を描き直す。カーソルは1時間・1列・1ページの送りまでは前の位置から動かし、日付の移動と表示の切り替えではすぐに移す */
@@ -406,7 +414,11 @@ class EpgGridView(context: Context) : FrameLayout(context) {
         // 放送中の番組も名前が見えるように、表示範囲の上端から書く
         val textTop = maxOf(top, headerHeight) + padding
         val available = minOf(bottom, height.toFloat()) - textTop
-        val layout = layouts.get(p.id) ?: buildLayout(p, cellPaint).also { layouts.put(p.id, it) }
+        val mark = reserveColors[p.id]
+        // 「予」は開始の分の下に書く。2行目が収まらない枠では番組名の前に書く
+        val inlineMark = mark != null && 2 * cellPaint.fontSpacing > available
+        val layout = if (inlineMark) inlineMarkLayouts.getOrPut(p.id) { buildLayout(p, cellPaint, mark) }
+        else layouts.get(p.id) ?: buildLayout(p, cellPaint).also { layouts.put(p.id, it) }
         var line = layout.getLineForVertical(available.toInt())
         if (line > 0 && layout.getLineBottom(line) > available) line--
         val minute = (p.startAt / 60_000 % 60).toInt()
@@ -418,6 +430,12 @@ class EpgGridView(context: Context) : FrameLayout(context) {
         canvas.translate(x + 1 + minuteWidth + padding, textTop)
         if (line == layout.lineCount - 1) layout.draw(canvas) else drawEllipsized(canvas, layout, line)
         canvas.restore()
+        if (mark != null && !inlineMark) {
+            val markTop = textTop + cellPaint.fontSpacing
+            fill.color = mark
+            canvas.drawRect(x + 1 + padding, markTop, x + 1 + padding + markPaint.measureText(MARK), markTop + markPaint.fontSpacing, fill)
+            canvas.drawText(MARK, x + 1 + padding, markTop - markPaint.ascent(), markPaint)
+        }
     }
 
     /** 続きがある場合は、[line]（収まる最後の行）の末尾を「…」に替える */
@@ -511,16 +529,15 @@ class EpgGridView(context: Context) : FrameLayout(context) {
         }
     }
 
-    /** 説明が長いので、枠に入る文字数で切ってから計算する。[paint]はスレッドごとに別のものを渡す */
-    private fun buildLayout(p: Program, paint: TextPaint): StaticLayout {
+    /** 説明が長いので、枠に入る文字数で切ってから計算する。[paint]はスレッドごとに別のものを渡す。[mark]は番組名の前に書く「予」の色で、nullの場合は書かない */
+    private fun buildLayout(p: Program, paint: TextPaint, mark: Int? = null): StaticLayout {
         val width = (columnWidth - minuteWidth - 2 * padding).toInt()
         val maxHeight = minOf((p.endAt - p.startAt) * hourHeight / HOUR, height - headerHeight)
         val text = SpannableStringBuilder()
-        reserveColors[p.id]?.let { color ->
-            val start = text.length
-            text.append("予")
-            text.setSpan(BackgroundColorSpan(color), start, text.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-            text.setSpan(ForegroundColorSpan(Color.WHITE), start, text.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        if (mark != null) {
+            text.append(MARK)
+            text.setSpan(BackgroundColorSpan(mark), 0, text.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            text.setSpan(ForegroundColorSpan(Color.WHITE), 0, text.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
         }
         text.append(programName(p.name))
         if (p.description.isNotBlank()) {
@@ -559,6 +576,7 @@ class EpgGridView(context: Context) : FrameLayout(context) {
         private const val NEXT_FRAME = -2L
         private const val HALF_HOUR = HOUR / 2
         private const val ELLIPSIS = "…"
+        private const val MARK = "予"
 
         /** JSTは時間単位の時差なので、UTCのまま30分で切り捨ててよい */
         private fun halfHourFloor(time: Long) = time / HALF_HOUR * HALF_HOUR
