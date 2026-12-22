@@ -49,9 +49,7 @@ class EpgActivity : AppCompatActivity() {
     private var allSlot = 0
 
     private lateinit var grid: EpgGridView
-    private lateinit var root: LinearLayout
-    private lateinit var allKeys: View
-    private lateinit var channelKeys: View
+    private lateinit var keys: KeyGuide
     private lateinit var titleText: TextView
     private lateinit var dayTabs: LinearLayout
     private lateinit var periodText: TextView
@@ -290,7 +288,7 @@ class EpgActivity : AppCompatActivity() {
         grid.channel = grid.cursorColumn
         grid.cursorSlot = 0
         grid.mode = DAY_MODES.first { it.channels == prefs.getInt(KEY_DAYS, 7) }
-        showGuide(channelKeys)
+        keys.keys = keyEntries()
         showTitle()
         cursorProgram()?.let { scrollTo(it) }
         render()
@@ -305,7 +303,7 @@ class EpgActivity : AppCompatActivity() {
         grid.cursorSlot = allSlot
         grid.offset = Math.floorMod(column - allSlot, columns.size)
         grid.viewTop = clampTop(top)
-        showGuide(allKeys)
+        keys.keys = keyEntries()
         showTitle()
         cursorProgram()?.let { scrollTo(it) }
         render()
@@ -400,14 +398,7 @@ class EpgActivity : AppCompatActivity() {
             addView(info, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
             addView(grid, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f).apply { topMargin = dp(4) })
         }
-        allKeys = keyGuide(
-            Key.PLAY_PAUSE to "ワンタッチ予約", Key.REWIND to "前の時間帯", Key.FAST_FORWARD to "次の時間帯",
-            Key.MENU to "サブメニュー", Key.BACK to "戻る", Key.OK to "番組内容",
-        )
-        channelKeys = keyGuide(
-            Key.PLAY_PAUSE to "ワンタッチ予約", Key.REWIND to "前の局", Key.FAST_FORWARD to "次の局",
-            Key.MENU to "サブメニュー", Key.BACK to "戻る", Key.OK to "番組内容",
-        )
+        keys = KeyGuide(this, keyEntries())
         remainingText = label(HEADER_TEXT_SP)
         titleText = screenTitle()
         showTitle()
@@ -416,8 +407,7 @@ class EpgActivity : AppCompatActivity() {
             addView(titleText)
             addView(dayTabs, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { leftMargin = dp(32) })
         }, remainingText)
-        root = screen(head, content, allKeys)
-        setContentView(root)
+        setContentView(screen(head, content, keys))
         // タブの下端を情報欄の上の枠線に重ね、表示中の日のタブが情報欄とつながって見えるようにする。文字は元の位置に残す
         (head.layoutParams as ViewGroup.MarginLayoutParams).bottomMargin = -dp(1)
         head.translationZ = 1f
@@ -460,10 +450,13 @@ class EpgActivity : AppCompatActivity() {
         }
     }
 
-    /** キーガイドは画面の最後の子。ポップアップは表示中のキーガイドを書き換えるので、文字を書き換えずに差し替える */
-    private fun showGuide(keys: View) {
-        root.removeViewAt(root.childCount - 1)
-        root.addView(keys, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+    /** 早戻し・早送りキーの動作は、1局表示で変わる */
+    private fun keyEntries(): KeyEntries {
+        val isSingle = grid.channel != null
+        return listOf(
+            Key.PLAY_PAUSE to "ワンタッチ予約", Key.REWIND to if (isSingle) "前の局" else "前の時間帯", Key.FAST_FORWARD to if (isSingle) "次の局" else "次の時間帯",
+            Key.MENU to "サブメニュー", Key.BACK to "戻る", Key.OK to "番組内容",
+        )
     }
 
     private fun render() {

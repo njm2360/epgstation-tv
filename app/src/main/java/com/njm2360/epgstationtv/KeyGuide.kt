@@ -24,9 +24,16 @@ fun Context.shownKeyGuide() = shownGuides.lastOrNull { it.context === this }
 
 fun Context.keyGuide(vararg entries: Pair<Key, String>) = KeyGuide(this, entries.toList())
 
-/** 2段。画面で使えるキーだけを並べる。ポップアップの表示中はポップアップのキーに替わる */
+/** 2段。画面で使えるキーだけを並べる。[keys]は画面のキー */
 class KeyGuide(context: Context, keys: KeyEntries) : LinearLayout(context) {
     var keys = keys
+        set(value) {
+            field = value
+            showKeys()
+        }
+
+    /** ポップアップの表示中に[keys]の代わりに出すキー */
+    var popupKeys: KeyEntries? = null
         set(value) {
             field = value
             showKeys()
@@ -51,6 +58,7 @@ class KeyGuide(context: Context, keys: KeyEntries) : LinearLayout(context) {
 
     private fun showKeys() {
         removeAllViews()
+        val keys = popupKeys ?: keys
         keys.chunked((keys.size + 1) / 2).forEach { row ->
             addView(LinearLayout(context).apply {
                 row.forEach { (key, text) ->

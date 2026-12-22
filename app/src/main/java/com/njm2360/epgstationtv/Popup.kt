@@ -89,12 +89,12 @@ private fun Context.popup(title: CharSequence?, body: View, widthDp: Int, keys: 
         window?.setWindowAnimations(R.style.PopupAnimation)
         // Dialogは表示と消去のリスナーをメッセージキューで順に呼ぶ。ポップアップを閉じて次を開いた場合も、閉じた側の復元の後に次のキーを出す
         setOnShowListener {
-            before = guide?.keys
-            guide?.keys = keys
+            before = guide?.popupKeys
+            guide?.popupKeys = keys
             setBehind(true)
         }
         setOnDismissListener {
-            before?.let { guide?.keys = it }
+            guide?.popupKeys = before
             setBehind(false)
         }
         val repeatThrottle = KeyRepeatThrottle()
