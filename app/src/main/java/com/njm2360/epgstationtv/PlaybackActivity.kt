@@ -418,6 +418,7 @@ class PlaybackActivity : PlayerActivity() {
         /** 段ごとの倍速 */
         private val RATES = listOf(2f, 10f, 30f, 60f, 120f)
         private const val MAX_SPEED = 8f
+
         /** シークを繰り返す段でのコマ更新の最短間隔 */
         private const val FRAME_INTERVAL_MS = 400L
         private const val STEP_TIMEOUT_MS = 1_500L

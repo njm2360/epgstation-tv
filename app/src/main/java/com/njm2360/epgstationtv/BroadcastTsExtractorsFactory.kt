@@ -25,6 +25,7 @@ import androidx.media3.extractor.ts.TsPayloadReader
 import com.njm2360.epgstationtv.arib.AribCaption
 import com.njm2360.epgstationtv.arib.AribCaptionDecoder
 import com.njm2360.epgstationtv.arib.AribCaptionRenderer
+import java.io.ByteArrayOutputStream
 
 /**
  * ISDB-TのTS用。TsExtractorの既定から次の点を変える
@@ -158,7 +159,7 @@ class BroadcastTsExtractorsFactory(private val recording: Boolean) : ExtractorsF
         private val decoder = AribCaptionDecoder()
         private val renderer = AribCaptionRenderer()
         private val encoder = CueEncoder()
-        private val pes = java.io.ByteArrayOutputStream()
+        private val pes = ByteArrayOutputStream()
         private var timeUs = C.TIME_UNSET
         private lateinit var output: TrackOutput
 
@@ -211,7 +212,7 @@ class BroadcastTsExtractorsFactory(private val recording: Boolean) : ExtractorsF
         private var hasTime = false
 
         // 同期ワードが見つかるまでのPESデータと、各PESの開始位置・時刻
-        private val pending = java.io.ByteArrayOutputStream()
+        private val pending = ByteArrayOutputStream()
         private val pesStarts = ArrayList<Int>()
         private val pesTimes = ArrayList<Long>()
         private val pesFlags = ArrayList<Int>()
@@ -309,7 +310,9 @@ class BroadcastTsExtractorsFactory(private val recording: Boolean) : ExtractorsF
             val flags = keep.map { pesFlags[it] }
             clearPending()
             pending.write(buf, offset, buf.size - offset)
-            pesStarts.addAll(starts); pesTimes.addAll(times); pesFlags.addAll(flags)
+            pesStarts.addAll(starts)
+            pesTimes.addAll(times)
+            pesFlags.addAll(flags)
         }
 
         private fun clearPending() {
