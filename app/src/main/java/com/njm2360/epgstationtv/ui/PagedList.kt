@@ -80,6 +80,7 @@ class PagedList<R : PagedRow, V : PagedRowViews>(
         if (index in rows.indices) {
             if (index / pageSize != page) list.fadeSwap()
             cursor = index
+            view.playKeySound(event.keyCode)
             onMoved()
         }
         return true

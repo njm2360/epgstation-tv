@@ -90,16 +90,20 @@ fun Activity.showProgramDetail(
     refresh()
     dialog.setOnDismissListener { onDismiss() }
     // 前のページの最後の1行を次のページにも出す
-    fun scrollPage(direction: Int) = scroll.smoothScrollBy(0, direction * (scroll.height - body.lineHeight))
+    fun pageHeight() = scroll.height - body.lineHeight
     val repeatThrottle = KeyRepeatThrottle()
     dialog.setOnKeyListener { _, keyCode, event ->
         if (event.action != KeyEvent.ACTION_DOWN) return@setOnKeyListener false
         if (!repeatThrottle.accept(event)) return@setOnKeyListener true
         when (keyCode) {
-            KeyEvent.KEYCODE_DPAD_UP -> scroll.smoothScrollBy(0, -dp(120))
-            KeyEvent.KEYCODE_DPAD_DOWN -> scroll.smoothScrollBy(0, dp(120))
-            KeyEvent.KEYCODE_MEDIA_REWIND -> scrollPage(-1)
-            KeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> scrollPage(1)
+            KeyEvent.KEYCODE_DPAD_UP -> scroll.scrollByKey(keyCode, -dp(120))
+            KeyEvent.KEYCODE_DPAD_DOWN -> scroll.scrollByKey(keyCode, dp(120))
+            KeyEvent.KEYCODE_MEDIA_REWIND -> scroll.scrollByKey(keyCode, -pageHeight())
+            KeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> scroll.scrollByKey(keyCode, pageHeight())
+            KeyEvent.KEYCODE_BACK -> {
+                scroll.playKeySound(keyCode)
+                return@setOnKeyListener false
+            }
             else -> return@setOnKeyListener false
         }
         true

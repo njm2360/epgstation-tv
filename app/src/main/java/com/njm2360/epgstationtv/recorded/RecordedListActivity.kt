@@ -262,19 +262,25 @@ class RecordedListActivity : AppCompatActivity() {
         val pane = active
         if (pane.handleKey(event, ::onCursorMoved)) return true
         when (event.keyCode) {
-            KeyEvent.KEYCODE_DPAD_LEFT -> if (pane === main && tab > 0) selectTab(tab - 1)
-            KeyEvent.KEYCODE_DPAD_RIGHT -> if (pane === main && tab < tabs.size - 1) selectTab(tab + 1)
-            KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> pane.current?.let {
+            KeyEvent.KEYCODE_DPAD_LEFT -> if (pane === main && tab > 0) selectTab(tab - 1) else return true
+            KeyEvent.KEYCODE_DPAD_RIGHT -> if (pane === main && tab < tabs.size - 1) selectTab(tab + 1) else return true
+            KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> {
+                val row = pane.current ?: return true
                 when {
-                    selected.isNotEmpty() -> toggleSelection(it)
-                    !it.isGroup -> play(it.shown, fromStart = false)
-                    event.keyCode == KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> playGroup(it)
-                    else -> openGroup(it)
+                    selected.isNotEmpty() -> toggleSelection(row)
+                    !row.isGroup -> play(row.shown, fromStart = false)
+                    event.keyCode == KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> playGroup(row)
+                    else -> openGroup(row)
                 }
             }
-            KeyEvent.KEYCODE_MENU -> showSubmenu()
+            KeyEvent.KEYCODE_MENU -> if (pane.current != null) showSubmenu() else return true
+            KeyEvent.KEYCODE_BACK -> {
+                playKeySound(event.keyCode)
+                return super.dispatchKeyEvent(event)
+            }
             else -> return super.dispatchKeyEvent(event)
         }
+        playKeySound(event.keyCode)
         return true
     }
 

@@ -12,6 +12,7 @@ import android.os.SystemClock
 import android.text.TextUtils
 import android.util.Log
 import android.view.Gravity
+import android.view.KeyEvent
 import android.view.View
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
@@ -168,7 +169,11 @@ abstract class PlayerActivity : AppCompatActivity() {
 
     // ----音声と字幕----
 
-    protected fun showSubmenu() = showMenu("サブメニュー", submenuItems(), adjust = submenuAdjust)
+    /** 操作音は番組の音に重なるので、メニューを開くキーだけで鳴らす。メニューの中の音はPopup.ktが鳴らす */
+    protected fun showSubmenu() {
+        playKeySound(KeyEvent.KEYCODE_MENU)
+        showMenu("サブメニュー", submenuItems(), adjust = submenuAdjust)
+    }
 
     protected open val submenuAdjust: AdjustRow? = null
 

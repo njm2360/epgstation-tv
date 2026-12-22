@@ -98,7 +98,12 @@ private fun Context.popup(title: CharSequence?, body: View, widthDp: Int, keys: 
             setBehind(false)
         }
         val repeatThrottle = KeyRepeatThrottle()
-        setOnKeyListener { _, _, event -> event.action == KeyEvent.ACTION_DOWN && !repeatThrottle.accept(event) }
+        setOnKeyListener { _, keyCode, event ->
+            if (event.action != KeyEvent.ACTION_DOWN) return@setOnKeyListener false
+            if (!repeatThrottle.accept(event)) return@setOnKeyListener true
+            if (keyCode == KeyEvent.KEYCODE_BACK) panel.playKeySound(keyCode)
+            false
+        }
     }
 }
 
@@ -112,21 +117,24 @@ private fun LinearLayout.setLoop() {
     if (items.size < 2) return
     fun link(from: View, key: Int, to: View) = from.setOnKeyListener { _, keyCode, event ->
         if (keyCode != key) return@setOnKeyListener false
-        if (event.action == KeyEvent.ACTION_DOWN) to.requestFocus()
+        if (event.action == KeyEvent.ACTION_DOWN) {
+            to.requestFocus()
+            to.playKeySound(keyCode)
+        }
         true
     }
     link(items.first(), KeyEvent.KEYCODE_DPAD_UP, items.last())
     link(items.last(), KeyEvent.KEYCODE_DPAD_DOWN, items.first())
 }
 
-/** 左右キーで[onSide]に-1・1と、長押しのリピートかを渡す。左右キーではフォーカスを動かさない */
-private fun View.setOnSideKey(onSide: (Int, Boolean) -> Unit) = setOnKeyListener { _, keyCode, event ->
+/** 左右キーで[onSide]に-1・1と、長押しのリピートかを渡す。[onSide]は値が変わったかを返し、変わった場合だけ操作音を鳴らす。左右キーではフォーカスを動かさない */
+private fun View.setOnSideKey(onSide: (Int, Boolean) -> Boolean) = setOnKeyListener { _, keyCode, event ->
     val delta = when (keyCode) {
         KeyEvent.KEYCODE_DPAD_LEFT -> -1
         KeyEvent.KEYCODE_DPAD_RIGHT -> 1
         else -> return@setOnKeyListener false
     }
-    if (event.action == KeyEvent.ACTION_DOWN) onSide(delta, event.repeatCount > 0)
+    if (event.action == KeyEvent.ACTION_DOWN && onSide(delta, event.repeatCount > 0)) playKeySound(keyCode)
     true
 }
 
@@ -165,10 +173,12 @@ private fun Context.adjustView(row: AdjustRow) = LinearLayout(this).apply {
     }
     row.refresh()
     setOnSideKey { delta, _ ->
-        if (row.canMove(delta)) {
+        val canMove = row.canMove(delta)
+        if (canMove) {
             row.move(delta)
             row.refresh()
         }
+        canMove
     }
 }
 
@@ -219,7 +229,7 @@ fun Context.showMenu(
     val keys = popupKeys(select).toMutableList()
     if (contentScroll != null) keys.add(0, Key.UP_DOWN to "スクロール")
     // 項目が画面の高さに収まらない場合は、カーソルに合わせてスクロールする
-    val dialog = popup(title, ScrollView(this).apply { addView(body) }, widthDp, keys)
+    val dialog = popup(title, SoundScrollView(this).apply { addView(body) }, widthDp, keys)
     val adjustView = adjust?.let { adjustView(it) }?.apply { setOnClickListener { dialog.dismiss() } }
     adjustView?.let { list.addView(it, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { bottomMargin = dp(3) }) }
     val views = items.map { (text, action) ->
@@ -243,7 +253,7 @@ fun Context.showMenu(
                     KeyEvent.KEYCODE_DPAD_DOWN -> 1
                     else -> return@setOnKeyListener false
                 }
-                if (event.action == KeyEvent.ACTION_DOWN) contentScroll.smoothScrollBy(0, direction * dp(MAX_CONTENT_DP / 3))
+                if (event.action == KeyEvent.ACTION_DOWN) contentScroll.scrollByKey(keyCode, direction * dp(MAX_CONTENT_DP / 3))
                 true
             }
         }
@@ -293,8 +303,11 @@ fun Context.showSettings(title: String, button: String?, rows: List<SettingRow>,
             addView(label(17f).apply { text = row.label }, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
             cells.forEach { addView(it, LinearLayout.LayoutParams(dp(valueDp) / cells.size, WRAP_CONTENT)) }
             setOnSideKey { delta, isRepeat ->
+                // 色付きの文字は、文字が同じでも作り直すと等しくならない
+                val before = row.value().toString()
                 (row.repeatSide?.takeIf { isRepeat } ?: row.side)?.invoke(delta)
                 refresh()
+                row.value().toString() != before
             }
         }
         val update = {
@@ -353,6 +366,11 @@ fun Context.showInput(
         imeOptions = EditorInfo.IME_ACTION_DONE
         background = cursorBackground(Color.WHITE)
         setPadding(dp(16), dp(8), dp(16), dp(8))
+        // setOnClickListenerを使うと、決定で画面キーボードが開かなくなる
+        setOnKeyListener { _, keyCode, event ->
+            if (keyCode == KeyEvent.KEYCODE_DPAD_CENTER && event.action == KeyEvent.ACTION_DOWN) playKeySound(keyCode)
+            false
+        }
     }
     val body = FrameLayout(this).apply {
         setPadding(dp(12), dp(10), dp(12), 0)
@@ -378,7 +396,7 @@ private fun Context.showText(title: CharSequence, text: String) {
         setPadding(dp(20), dp(14), dp(20), dp(8))
     }
     // 十字キーでスクロールさせるため、ScrollViewにフォーカスを置く
-    val scroll = ScrollView(this).apply {
+    val scroll = SoundScrollView(this).apply {
         isFocusable = true
         addView(body)
     }

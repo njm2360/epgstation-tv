@@ -167,26 +167,43 @@ class EpgActivity : AppCompatActivity() {
     private val repeatThrottle = KeyRepeatThrottle()
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
-        if (event.action != KeyEvent.ACTION_DOWN || columns.isEmpty()) return super.dispatchKeyEvent(event)
+        if (event.action != KeyEvent.ACTION_DOWN) return super.dispatchKeyEvent(event)
+        if (event.keyCode == KeyEvent.KEYCODE_BACK && event.repeatCount == 0) playKeySound(event.keyCode)
+        if (columns.isEmpty()) return super.dispatchKeyEvent(event)
         if (!repeatThrottle.accept(event)) return true
         val single = grid.channel != null
         when (event.keyCode) {
-            KeyEvent.KEYCODE_DPAD_UP -> moveVertical(-1)
-            KeyEvent.KEYCODE_DPAD_DOWN -> moveVertical(1)
-            KeyEvent.KEYCODE_DPAD_LEFT -> if (single) moveDay(-1) else moveColumn(-1)
-            KeyEvent.KEYCODE_DPAD_RIGHT -> if (single) moveDay(1) else moveColumn(1)
-            KeyEvent.KEYCODE_MEDIA_REWIND -> if (single) moveChannel(-1) else moveView(grid.viewTop - viewSpan)
-            KeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> if (single) moveChannel(1) else moveView(grid.viewTop + viewSpan)
+            KeyEvent.KEYCODE_DPAD_UP -> moveByKey(event) { moveVertical(-1) }
+            KeyEvent.KEYCODE_DPAD_DOWN -> moveByKey(event) { moveVertical(1) }
+            KeyEvent.KEYCODE_DPAD_LEFT -> moveByKey(event) { if (single) moveDay(-1) else moveColumn(-1) }
+            KeyEvent.KEYCODE_DPAD_RIGHT -> moveByKey(event) { if (single) moveDay(1) else moveColumn(1) }
+            KeyEvent.KEYCODE_MEDIA_REWIND -> moveByKey(event) { if (single) moveChannel(-1) else moveView(grid.viewTop - viewSpan) }
+            KeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> moveByKey(event) { if (single) moveChannel(1) else moveView(grid.viewTop + viewSpan) }
             KeyEvent.KEYCODE_BACK -> if (single) showAllChannels() else return super.dispatchKeyEvent(event)
-            KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> cursorProgram()?.let { showDetail(it) }
+            KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> cursorProgram()?.let {
+                playKeySound(event.keyCode)
+                showDetail(it)
+            }
             KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> cursorProgram()?.let { p ->
+                playKeySound(event.keyCode)
                 val r = reserveControl.byProgram[p.id]
                 if (r == null) reserveControl.reserve(p, columns[grid.cursorColumn].channelId) else reserveControl.edit(r)
             }
-            KeyEvent.KEYCODE_MENU -> showSubmenu()
+            KeyEvent.KEYCODE_MENU -> {
+                playKeySound(event.keyCode)
+                showSubmenu()
+            }
             else -> return super.dispatchKeyEvent(event)
         }
         return true
+    }
+
+    /** [move]でカーソルか表示範囲が動いた場合だけ操作音を鳴らす */
+    private fun moveByKey(event: KeyEvent, move: () -> Unit) {
+        fun position() = listOf(grid.cursorColumn, grid.cursorSlot, grid.cursorIndex, grid.viewTop)
+        val before = position()
+        move()
+        if (position() != before) playKeySound(event.keyCode)
     }
 
     /** 表示範囲の長さ（ms） */

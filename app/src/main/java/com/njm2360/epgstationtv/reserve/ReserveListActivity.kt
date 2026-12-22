@@ -164,10 +164,15 @@ class ReserveListActivity : AppCompatActivity() {
         if (list.handleKey(event, ::render)) return true
         val row = list.current
         when (event.keyCode) {
-            KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> row?.let { select(it) }
-            KeyEvent.KEYCODE_MENU -> if (mode == Mode.LIST) row?.let { showSubmenu(it) }
+            KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> select(row ?: return true)
+            KeyEvent.KEYCODE_MENU -> if (mode == Mode.LIST && row != null) showSubmenu(row) else return true
+            KeyEvent.KEYCODE_BACK -> {
+                playKeySound(event.keyCode)
+                return super.dispatchKeyEvent(event)
+            }
             else -> return super.dispatchKeyEvent(event)
         }
+        playKeySound(event.keyCode)
         return true
     }
 

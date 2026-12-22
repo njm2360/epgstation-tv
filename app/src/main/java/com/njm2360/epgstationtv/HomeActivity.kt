@@ -101,13 +101,18 @@ class HomeActivity : AppCompatActivity() {
         if (event.action != KeyEvent.ACTION_DOWN) return super.dispatchKeyEvent(event)
         if (!repeatThrottle.accept(event)) return true
         when (event.keyCode) {
-            KeyEvent.KEYCODE_DPAD_LEFT -> if (cursor > 0) cursor--
-            KeyEvent.KEYCODE_DPAD_RIGHT -> if (cursor < items.size - 1) cursor++
+            KeyEvent.KEYCODE_DPAD_LEFT -> if (cursor > 0) cursor-- else return true
+            KeyEvent.KEYCODE_DPAD_RIGHT -> if (cursor < items.size - 1) cursor++ else return true
             KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER ->
                 if (Api.serverUrl.isEmpty()) openConnectionSettings() else items[cursor].second()
             KeyEvent.KEYCODE_MENU -> openSettings()
+            KeyEvent.KEYCODE_BACK -> {
+                playKeySound(event.keyCode)
+                return super.dispatchKeyEvent(event)
+            }
             else -> return super.dispatchKeyEvent(event)
         }
+        playKeySound(event.keyCode)
         render()
         return true
     }

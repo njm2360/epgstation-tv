@@ -2,6 +2,7 @@ package com.njm2360.epgstationtv.ui
 
 import android.animation.ArgbEvaluator
 import android.animation.ValueAnimator
+import android.app.Activity
 import android.content.Context
 import android.graphics.Color
 import android.graphics.drawable.ColorDrawable
@@ -12,12 +13,14 @@ import android.text.TextUtils
 import android.view.Choreographer
 import android.view.Gravity
 import android.view.KeyEvent
+import android.view.SoundEffectConstants
 import android.view.View
 import android.view.animation.AccelerateInterpolator
 import android.view.animation.DecelerateInterpolator
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.widget.LinearLayout
+import android.widget.ScrollView
 import android.widget.TextClock
 import android.widget.TextView
 import android.widget.Toast
@@ -156,6 +159,30 @@ class KeyRepeatThrottle {
             KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT,
             KeyEvent.KEYCODE_MEDIA_REWIND, KeyEvent.KEYCODE_MEDIA_FAST_FORWARD,
         )
+    }
+}
+
+/** 操作音を鳴らす。Androidが自動で鳴らすのは、標準のフォーカス移動とsetOnClickListenerの決定だけなので、それ以外でキーを処理した場合に呼ぶ */
+fun View.playKeySound(keyCode: Int) = playSoundEffect(when (keyCode) {
+    KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_MEDIA_REWIND -> SoundEffectConstants.NAVIGATION_UP
+    KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> SoundEffectConstants.NAVIGATION_DOWN
+    KeyEvent.KEYCODE_DPAD_LEFT -> SoundEffectConstants.NAVIGATION_LEFT
+    KeyEvent.KEYCODE_DPAD_RIGHT -> SoundEffectConstants.NAVIGATION_RIGHT
+    else -> SoundEffectConstants.CLICK
+})
+
+fun Activity.playKeySound(keyCode: Int) = window.decorView.playKeySound(keyCode)
+
+/** [dy]だけスクロールする。端で動かない場合は操作音を鳴らさない */
+fun ScrollView.scrollByKey(keyCode: Int, dy: Int) {
+    if (canScrollVertically(dy)) playKeySound(keyCode)
+    smoothScrollBy(0, dy)
+}
+
+/** 上下キーでのスクロールとフォーカス移動で操作音を鳴らす。標準のScrollViewは、内容が高さに収まらない場合にフォーカスを自分で動かすので音が鳴らない */
+class SoundScrollView(context: Context) : ScrollView(context) {
+    override fun arrowScroll(direction: Int) = super.arrowScroll(direction).also { moved ->
+        if (moved) playSoundEffect(SoundEffectConstants.getContantForFocusDirection(direction))
     }
 }
 
