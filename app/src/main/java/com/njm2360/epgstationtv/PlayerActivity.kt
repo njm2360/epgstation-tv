@@ -84,7 +84,7 @@ abstract class PlayerActivity : AppCompatActivity() {
         format24Hour = "H:mm"
         textSize = 24f
         // 白い映像の上でもコントラスト比4.5以上になる濃さ
-        setTextColor(0xFFE6E6E6.toInt())
+        setTextColor(OVERLAY_TEXT_COLOR)
         setBackgroundColor(0x99000000.toInt())
         includeFontPadding = false
         setPadding(dp(8), dp(1), dp(8), dp(1))

@@ -304,7 +304,7 @@ fun Context.showSettings(title: String, button: String?, rows: List<SettingRow>,
                 cell.text = text
                 val selected = text == value
                 cell.setTextColor(if (selected) TEXT_COLOR else MARK_GREY)
-                cell.background = if (selected && value.isNotEmpty()) rounded(0xFFFFFFFF.toInt(), 2, ROW_LINE_COLOR) else null
+                cell.background = if (selected && value.isNotEmpty()) rounded(Color.WHITE, 2, ROW_LINE_COLOR) else null
             }
         }
         update
@@ -313,7 +313,7 @@ fun Context.showSettings(title: String, button: String?, rows: List<SettingRow>,
     if (button != null) views.add(if (buttonLast) views.size else 0, label(17f).apply {
         text = button
         gravity = Gravity.CENTER
-        background = cursorBackground(0xFFFFFFFF.toInt())
+        background = cursorBackground(Color.WHITE)
         setPadding(dp(16), dp(8), dp(16), dp(8))
     })
     // ボタンと行の間は、行どうしの間より広げる
@@ -351,7 +351,7 @@ fun Context.showInput(
         isSingleLine = true
         this.inputType = inputType
         imeOptions = EditorInfo.IME_ACTION_DONE
-        background = cursorBackground(0xFFFFFFFF.toInt())
+        background = cursorBackground(Color.WHITE)
         setPadding(dp(16), dp(8), dp(16), dp(8))
     }
     val body = FrameLayout(this).apply {

@@ -3,6 +3,7 @@ package com.njm2360.epgstationtv
 import android.app.Activity
 import android.content.Intent
 import android.content.res.ColorStateList
+import android.graphics.Color
 import android.os.Bundle
 import android.os.SystemClock
 import android.text.TextUtils
@@ -322,7 +323,7 @@ class PlaybackActivity : PlayerActivity() {
         endText = timeBarLabel(20f)
         progress = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
             max = 1000
-            progressTintList = ColorStateList.valueOf(0xFFFFFFFF.toInt())
+            progressTintList = ColorStateList.valueOf(Color.WHITE)
             progressBackgroundTintList = ColorStateList.valueOf(0x66FFFFFF)
         }
         val bottom = LinearLayout(this).apply {
@@ -343,7 +344,7 @@ class PlaybackActivity : PlayerActivity() {
 
     /** 次の番組名と、すぐに再生するキー。字幕と重ならないように、左下の時計と同じ高さにして右下の角に付ける */
     private fun buildNextBanner() = LinearLayout(this).apply {
-        fun text(sizeSp: Float) = label(sizeSp, 0xFFE6E6E6.toInt()).apply {
+        fun text(sizeSp: Float) = label(sizeSp, OVERLAY_TEXT_COLOR).apply {
             maxLines = 1
             ellipsize = TextUtils.TruncateAt.END
         }

@@ -86,7 +86,7 @@ private class KeyIcon(context: Context, private val key: Key) : View(context) {
         paint.style = Paint.Style.FILL
         paint.color = if (round) 0xFFE4E6E8.toInt() else MARK_BLUE
         if (round) canvas.drawCircle(cx, cy, h / 2, paint) else canvas.drawRoundRect(RectF(0f, 0f, width.toFloat(), h), h / 6, h / 6, paint)
-        paint.color = if (round) 0xFF33373B.toInt() else Color.WHITE
+        paint.color = if (round) ICON_COLOR else Color.WHITE
         val u = h / 10
         path.reset()
         when (key) {

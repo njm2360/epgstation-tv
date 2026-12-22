@@ -1,5 +1,6 @@
 package com.njm2360.epgstationtv
 
+import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.GradientDrawable
@@ -20,6 +21,7 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
 import com.njm2360.epgstationtv.EpgGridView.Companion.DAY_MODES
+import com.njm2360.epgstationtv.EpgGridView.Companion.DESCRIPTION_COLOR
 import com.njm2360.epgstationtv.EpgGridView.Companion.MODES
 import java.io.IOException
 
@@ -371,7 +373,7 @@ class EpgActivity : AppCompatActivity() {
         }
         periodText = label(17f).apply {
             gravity = Gravity.CENTER_VERTICAL
-            setBackgroundColor(0xFFDCDFE2.toInt())
+            setBackgroundColor(DATE_BACKGROUND_COLOR)
             setPadding(dp(12), 0, dp(12), 0)
             setLineSpacing(dp(2).toFloat(), 1f)
         }
@@ -384,7 +386,7 @@ class EpgActivity : AppCompatActivity() {
             text = "読み込み中"
         }
         val info = LinearLayout(this).apply {
-            background = rounded(0xFFFFFFFF.toInt(), 0, ROW_LINE_COLOR)
+            background = rounded(Color.WHITE, 0, ROW_LINE_COLOR)
             // 高さ固定。文字を変えるたびに画面全体を再レイアウトさせないため
             addView(periodText, LinearLayout.LayoutParams(dp(170), dp(INFO_HEIGHT_DP)))
             addView(infoText, LinearLayout.LayoutParams(0, dp(INFO_HEIGHT_DP), 1f))
@@ -423,7 +425,7 @@ class EpgActivity : AppCompatActivity() {
     private fun TextView.setDayTabShown(shown: Boolean) {
         typeface = if (shown) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
         val face = GradientDrawable().apply {
-            setColor(if (shown) 0xFFFFFFFF.toInt() else 0xFFDCDFE2.toInt())
+            setColor(if (shown) Color.WHITE else DATE_BACKGROUND_COLOR)
             val r = dp(6).toFloat()
             cornerRadii = floatArrayOf(r, r, r, r, 0f, 0f, 0f, 0f)
             setStroke(dp(1), ROW_LINE_COLOR)
@@ -483,7 +485,7 @@ class EpgActivity : AppCompatActivity() {
         periodText.text = p?.let { formatPeriodLines(it.startAt, it.endAt) } ?: ""
         infoText.text = p?.let { program ->
             SpannableStringBuilder(programName(program.name)).apply {
-                if (program.description.isNotBlank()) append("\n").append(program.description.take(INFO_DESCRIPTION_CHARS), ForegroundColorSpan(0xFF4A4E52.toInt()), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                if (program.description.isNotBlank()) append("\n").append(program.description.take(INFO_DESCRIPTION_CHARS), ForegroundColorSpan(DESCRIPTION_COLOR), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
             }
         } ?: ""
         grid.update()
@@ -500,5 +502,8 @@ class EpgActivity : AppCompatActivity() {
         // 1行分あれば足りる。全文だとキー操作のたびのレイアウトが重い
         private const val INFO_DESCRIPTION_CHARS = 60
         private const val INFO_HEIGHT_DP = 50
+
+        /** 番組の日時の欄と、表示中でない日のタブ */
+        private const val DATE_BACKGROUND_COLOR = 0xFFDCDFE2.toInt()
     }
 }

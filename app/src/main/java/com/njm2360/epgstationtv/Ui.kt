@@ -31,6 +31,12 @@ const val MARK_RED = 0xFFD2382C.toInt()
 const val MARK_GREEN = 0xFF2E8B45.toInt()
 const val MARK_GREY = 0xFF7B8085.toInt()
 
+/** キーと錠前の図柄 */
+const val ICON_COLOR = 0xFF33373B.toInt()
+
+/** 映像に重ねる時計と次の番組名の文字 */
+const val OVERLAY_TEXT_COLOR = 0xFFE6E6E6.toInt()
+
 // アニメーションの長さ（ms）。res/values/integers.xmlと同じ値にする。キー入力と状態はすぐ変え、描画だけを動かす
 /** カーソルの移動と表示内容の入れ替え */
 const val MOVE_MS = 120L

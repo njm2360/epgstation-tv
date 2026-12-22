@@ -466,7 +466,7 @@ class RecordedListActivity : AppCompatActivity() {
     }
 
     private fun buildRow(): RowViews {
-        fun divider() = View(this).apply { setBackgroundColor(0xFFFFFFFF.toInt()) }
+        fun divider() = View(this).apply { setBackgroundColor(Color.WHITE) }
         val image = ImageView(this).apply { scaleType = ImageView.ScaleType.CENTER_CROP }
         val noImage = label(14f, Color.WHITE).apply {
             background = rounded(Color.TRANSPARENT, 1, Color.WHITE)
@@ -533,7 +533,7 @@ class RecordedListActivity : AppCompatActivity() {
             val selected = i == tab
             view.text = if (selected) "‹ ${tabs[i].first} ›" else tabs[i].first
             view.textSize = if (selected) 21f else 15f
-            view.background = if (selected) rounded(0xFFFFFFFF.toInt(), 6, ROW_LINE_COLOR)
+            view.background = if (selected) rounded(Color.WHITE, 6, ROW_LINE_COLOR)
             else GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(0xFFEEEFF1.toInt(), 0xFFC4C8CC.toInt())).apply {
                 cornerRadius = dp(4).toFloat()
                 setStroke(dp(1), ROW_LINE_COLOR)
@@ -717,7 +717,7 @@ private class SheetsDrawable(color: Int, private val step: Float) : Drawable() {
 
 /** プロテクトの錠前のマーク */
 private class PadlockView(context: Context) : View(context) {
-    private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF33373B.toInt() }
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = ICON_COLOR }
 
     override fun onDraw(canvas: Canvas) {
         val w = width.toFloat()

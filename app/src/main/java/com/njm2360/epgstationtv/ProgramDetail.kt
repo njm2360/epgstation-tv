@@ -3,6 +3,7 @@ package com.njm2360.epgstationtv
 import android.app.Activity
 import android.app.Dialog
 import android.content.Context
+import android.graphics.Color
 import android.graphics.Typeface
 import android.view.Gravity
 import android.view.KeyEvent
@@ -56,7 +57,7 @@ fun Activity.showProgramDetail(
     }
     val panel = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL
-        background = rounded(0xFFFFFFFF.toInt(), 2, ROW_LINE_COLOR)
+        background = rounded(Color.WHITE, 2, ROW_LINE_COLOR)
         setPadding(dp(24), dp(16), dp(24), dp(16))
         addView(label(17f).apply { text = "${formatReservePeriod(p.startAt, p.endAt)}　$BROADCAST_LABEL ${column.number}　${column.name}" })
         if (attributes.isNotEmpty()) addView(label(16f, MARK_GREY).apply { text = attributes.joinToString("　") })

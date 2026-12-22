@@ -566,6 +566,9 @@ class EpgGridView(context: Context) : FrameLayout(context) {
         )
         private const val DEFAULT_MODE = 2
 
+        /** 番組概要の文字 */
+        const val DESCRIPTION_COLOR = 0xFF4A4E52.toInt()
+
         /** 1局表示の表示日数。時間数と文字の大きさは3・5・7・9チャンネルと同じ */
         val DAY_MODES = listOf(3, 5, 7, 8).zip(MODES) { days, m -> Mode(days, m.hours, m.textScale) }
 
@@ -581,7 +584,6 @@ class EpgGridView(context: Context) : FrameLayout(context) {
         private const val HEADER_COLOR = 0xFF46494D.toInt()
         private const val LINE_COLOR = 0xFF8E9399.toInt()
         private const val EMPTY_COLOR = 0xFFD6D9DC.toInt()
-        private const val DESCRIPTION_COLOR = 0xFF4A4E52.toInt()
         private val MINUTES = Array(60) { it.toString().padStart(2, '0') }
 
         // キーはARIBのgenre1（6映画、1スポーツ、4音楽、3ドラマ、7アニメ/特撮）。値は（分の列の色、枠の色）
