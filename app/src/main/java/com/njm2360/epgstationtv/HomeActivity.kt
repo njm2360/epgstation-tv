@@ -116,8 +116,8 @@ class HomeActivity : AppCompatActivity() {
     private fun openSettings() {
         var refresh = {}
         val rows = listOf(
-            SettingRow("更新の通知", { if (Updater.notifyOn(this)) "する" else "しない" }, listOf("する", "しない")) { Updater.setNotifyOn(this, it < 0) },
-            SettingRow("時計表示", { if (store.clockOn()) "する" else "しない" }, listOf("する", "しない")) { store.saveClockOn(it < 0) },
+            SettingRow("更新の通知", { if (Updater.notifyOn(this)) "入" else "切" }, listOf("入", "切")) { Updater.setNotifyOn(this, it < 0) },
+            SettingRow("時計表示", { if (store.clockOn()) "入" else "切" }, listOf("入", "切")) { store.saveClockOn(it < 0) },
             SettingRow("郵便番号", { store.zipCode().ifEmpty { "未設定" } }),
             SettingRow("接続設定", { "" }),
         )
