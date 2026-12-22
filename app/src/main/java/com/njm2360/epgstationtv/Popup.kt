@@ -266,8 +266,8 @@ class SettingRow(
     val side: ((Int) -> Unit)? = null,
 )
 
-/** [onEnter]は項目の位置（[button]は先頭、[buttonLast]の場合は末尾）を受け取り、trueで閉じる。[valueDp]は値の欄の幅。戻り値は行の表示を更新する関数 */
-fun Context.showSettings(title: String, button: String?, rows: List<SettingRow>, buttonLast: Boolean = false, valueDp: Int = 220, onEnter: (Int) -> Boolean): () -> Unit {
+/** [onEnter]は項目の位置（[button]は先頭、[buttonLast]の場合は末尾）を受け取り、trueで閉じる。[valueDp]は値の欄の幅。[note]は行の下に出す文。戻り値は行の表示を更新する関数 */
+fun Context.showSettings(title: String, button: String?, rows: List<SettingRow>, buttonLast: Boolean = false, valueDp: Int = 220, note: String? = null, onEnter: (Int) -> Boolean): () -> Unit {
     val list = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL
         setPadding(dp(12), dp(10), dp(12), 0)
@@ -322,6 +322,12 @@ fun Context.showSettings(title: String, button: String?, rows: List<SettingRow>,
         view.isFocusable = true
         view.setOnClickListener { if (onEnter(i)) dialog.dismiss() }
         list.addView(view, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { bottomMargin = dp(if (i == gapAfter) 12 else 3) })
+    }
+    note?.let {
+        list.addView(label(14f).apply {
+            text = it
+            setPadding(dp(4), dp(6), dp(4), 0)
+        })
     }
     refresh()
     dialog.show()

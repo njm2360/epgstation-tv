@@ -106,7 +106,7 @@ private fun Context.showReserveChange(r: Reserve?, rule: Rule?, worker: Worker, 
     // 予約が0件の毎週予約は番組が無いので、ルールの最初の曜日を「毎週同じ曜日」にする
     val sameDay = r?.let { dayBit(it.startAt) } ?: WEEK_ROWS.first { before and it.second != 0 }.second
     val timeReserve = r?.let { { showTimeReserve(timeSlot(it, rule), it, rule, worker, run) } }
-    showReserveSettings("設定変更", "修正を反映する", before, sameDay, timeReserve) { week ->
+    showReserveSettings("修正を反映する", before, sameDay, timeReserve) { week ->
         if (week != before) run { changeReserve(r, rule, week) }
     }
 }
@@ -143,11 +143,12 @@ fun replaceRule(rule: Rule, add: () -> Unit) {
 }
 
 /** [week]の0は1回だけの予約。[sameDay]は「毎週同じ曜日」のビット。[timeReserve]は時間指定予約の画面を開く。元にする番組が無い場合はnull。[apply]は先頭のボタンで曜日を受け取る */
-fun Context.showReserveSettings(title: String, button: String, week: Int, sameDay: Int, timeReserve: (() -> Unit)?, apply: (Int) -> Unit) {
+fun Context.showReserveSettings(button: String, week: Int, sameDay: Int, timeReserve: (() -> Unit)?, apply: (Int) -> Unit) {
     var current = week
     var refresh = {}
     val rows = listOfNotNull(SettingRow("毎週予約設定", { weekLabel(current, sameDay) }), timeReserve?.let { SettingRow("時間指定予約へ", { "" }) })
-    refresh = showSettings(title, button, rows) { index ->
+    val note = timeReserve?.let { "●番組の時間変更に追従して録画されます。\n　追従したくない場合は「時間指定予約へ」を選んでください。" }
+    refresh = showSettings("詳細設定", button, rows, note = note) { index ->
         when (index) {
             0 -> apply(current)
             1 -> showWeekSetting(current, sameDay) {
