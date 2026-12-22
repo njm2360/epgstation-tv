@@ -204,7 +204,8 @@ class ReserveListActivity : AppCompatActivity() {
                 val type = typeOf(row)
                 showMenu("予約修正", if (stop != null) listOf(stop) else listOfNotNull(
                     change?.let { "修正" to it },
-                    ("取り消し" to { confirmCancel(r.name) { update { Api.deleteReserve(r.id) } } }).takeUnless { r.isSkip || type == ReserveType.AUTO },
+                    // ルールの予約をその回だけ止める項目は「予約実行切」
+                    ("取り消し" to { confirmCancel(r.name) { update { Api.deleteReserve(r.id) } } }).takeIf { r.ruleId == null },
                     r.ruleId?.let { skipItem(r, run) },
                 ), message = reserveSummary(r, type))
             }
