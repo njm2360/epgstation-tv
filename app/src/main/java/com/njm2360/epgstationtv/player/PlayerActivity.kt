@@ -169,6 +169,8 @@ abstract class PlayerActivity : AppCompatActivity() {
 
     // ----音声と字幕----
 
+    protected val longPressMenu = LongPressMenu(this)
+
     /** 操作音は番組の音に重なるので、メニューを開くキーだけで鳴らす。メニューの中の音はPopup.ktが鳴らす */
     protected fun showSubmenu() {
         playKeySound(KeyEvent.KEYCODE_MENU)

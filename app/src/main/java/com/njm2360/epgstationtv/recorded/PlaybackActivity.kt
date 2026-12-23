@@ -190,7 +190,8 @@ class PlaybackActivity : PlayerActivity() {
         else -> event.repeatCount == 0
     }
 
-    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+    override fun dispatchKeyEvent(keyEvent: KeyEvent): Boolean {
+        val event = longPressMenu.translate(keyEvent) ?: return true
         if (event.action != KeyEvent.ACTION_DOWN) return super.dispatchKeyEvent(event)
         if (!accept(event)) return true
         when (event.keyCode) {

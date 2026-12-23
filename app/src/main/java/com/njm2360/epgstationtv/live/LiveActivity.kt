@@ -507,7 +507,8 @@ class LiveActivity : PlayerActivity() {
 
     private val repeatThrottle = KeyRepeatThrottle()
 
-    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+    override fun dispatchKeyEvent(keyEvent: KeyEvent): Boolean {
+        val event = longPressMenu.translate(keyEvent) ?: return true
         if (event.action != KeyEvent.ACTION_DOWN) return super.dispatchKeyEvent(event)
         if (!repeatThrottle.accept(event)) return true
         bml?.takeIf { it.isShowing }?.let { view ->
