@@ -16,6 +16,7 @@ import com.njm2360.epgstationtv.data.Api
 import com.njm2360.epgstationtv.ui.HEADER_TEXT_SP
 import com.njm2360.epgstationtv.ui.Key
 import com.njm2360.epgstationtv.ui.KeyEntries
+import com.njm2360.epgstationtv.ui.LongPressMenu
 import com.njm2360.epgstationtv.ui.Worker
 import com.njm2360.epgstationtv.ui.header
 import com.njm2360.epgstationtv.ui.keyGuide
@@ -24,13 +25,23 @@ import com.njm2360.epgstationtv.ui.playKeySound
 import com.njm2360.epgstationtv.ui.screen
 import com.njm2360.epgstationtv.ui.screenTitle
 import com.njm2360.epgstationtv.ui.showMenu
+import com.njm2360.epgstationtv.ui.submenuKey
 import org.json.JSONObject
 
 /** データ放送の保存データ（NVRAM）の編集。localStorageはオリジンごとなので、BmlViewと同じオリジンでassets/bml/nvram.htmlを開く */
 class NvramActivity : AppCompatActivity() {
     private lateinit var web: WebView
     private val worker = Worker(this, TAG)
-    private val guide by lazy { keyGuide(*MODE_KEYS.getValue("list").toTypedArray()) }
+
+    /** 画面の状態ごとのキー */
+    private val modeKeys: Map<String, KeyEntries> by lazy {
+        mapOf(
+            "list" to listOf(Key.UP_DOWN to "項目選択", Key.OK to "決定", submenuKey, Key.BACK to "戻る"),
+            "hex" to listOf(Key.UP_DOWN to "行選択", Key.LEFT_RIGHT to "列選択", Key.OK to "編集", submenuKey, Key.BACK to "戻る"),
+            "editing" to listOf(Key.UP_DOWN to "値の変更", Key.LEFT_RIGHT to "桁選択", Key.OK to "確定", Key.BACK to "取り消し")
+        )
+    }
+    private val guide by lazy { keyGuide(*modeKeys.getValue("list").toTypedArray()) }
     private val pendingText by lazy { label(HEADER_TEXT_SP) }
 
     @SuppressLint("SetJavaScriptEnabled")
@@ -59,7 +70,10 @@ class NvramActivity : AppCompatActivity() {
         }
     }
 
-    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+    private val longPressMenu = LongPressMenu(this)
+
+    override fun dispatchKeyEvent(keyEvent: KeyEvent): Boolean {
+        val event = longPressMenu.translate(keyEvent) ?: return true
         if (event.keyCode != KeyEvent.KEYCODE_MENU) return super.dispatchKeyEvent(event)
         if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) showSubmenu()
         return true
@@ -101,10 +115,10 @@ class NvramActivity : AppCompatActivity() {
     }
 
     private inner class Bridge {
-        /** ページの表示が変わった。[mode]は[MODE_KEYS]のキー。[pending]は書き込んでいないブロックの数 */
+        /** ページの表示が変わった。[mode]は[modeKeys]のキー。[pending]は書き込んでいないブロックの数 */
         @JavascriptInterface
         fun setState(mode: String, pending: Int) = worker.post {
-            MODE_KEYS[mode]?.let { guide.keys = it }
+            modeKeys[mode]?.let { guide.keys = it }
             pendingText.text = if (pending > 0) "未書き込み ${pending}件" else ""
         }
     }
@@ -116,11 +130,5 @@ class NvramActivity : AppCompatActivity() {
 
     private companion object {
         const val TAG = "Nvram"
-
-        val MODE_KEYS: Map<String, KeyEntries> = mapOf(
-            "list" to listOf(Key.UP_DOWN to "項目選択", Key.OK to "決定", Key.MENU to "サブメニュー", Key.BACK to "戻る"),
-            "hex" to listOf(Key.UP_DOWN to "行選択", Key.LEFT_RIGHT to "列選択", Key.OK to "編集", Key.MENU to "サブメニュー", Key.BACK to "戻る"),
-            "editing" to listOf(Key.UP_DOWN to "値の変更", Key.LEFT_RIGHT to "桁選択", Key.OK to "確定", Key.BACK to "取り消し")
-        )
     }
 }
