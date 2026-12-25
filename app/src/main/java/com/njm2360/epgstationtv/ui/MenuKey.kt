@@ -26,13 +26,10 @@ class LongPressMenu(private val context: Context) {
         if (context.isFireTv || (event.keyCode != KeyEvent.KEYCODE_DPAD_CENTER && event.keyCode != KeyEvent.KEYCODE_ENTER)) return event
         val isDown = event.action == KeyEvent.ACTION_DOWN
         val wasPressed = pressed
-        pressed = isDown && event.repeatCount == 0
+        pressed = isDown && (event.repeatCount == 0 || (wasPressed && !event.isLongPress))
         return when {
             pressed || !wasPressed || event.isCanceled -> null
-
-            // 最初のリピートは、長押しと判定する時間だけ押した後に届く
-            isDown -> KeyEvent(event.downTime, event.eventTime, KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_MENU, 0)
-
+            event.isLongPress -> KeyEvent(event.downTime, event.eventTime, KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_MENU, 0)
             else -> KeyEvent.changeAction(event, KeyEvent.ACTION_DOWN)
         }
     }
