@@ -1,8 +1,9 @@
 name: Build
 
 on:
+  # main only fast-forwards to commits already built on develop.
   push:
-    branches: [main]
+    branches: [develop]
   pull_request:
   workflow_dispatch:
 
