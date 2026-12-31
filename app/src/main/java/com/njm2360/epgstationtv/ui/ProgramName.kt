@@ -11,6 +11,9 @@ import kotlin.math.roundToInt
 // EPGStationがARIBの囲み文字（番組名の外字）を置き換えた文字列。EPGStationのStrUtil.tsの表と同じ。isHalfWidth=trueで取得するので英字は半角
 private val ARIB_SYMBOL = Regex("\\[(HV|SD|MV|SS|PPV|[PWSBN]|ほか|[手字双デ二多解天交映無料鍵前後再新初終生販声吹秘])\\]")
 
+/** 番組名順に並べる時の番組名。先頭の[新]などで並びが分かれないように外す */
+fun programNameForSort(name: String) = ARIB_SYMBOL.replace(name, "").trim()
+
 /** 番組名の[字]などを、テレビの番組表と同じく枠で囲んだ文字で描く。文字列は変えない */
 fun programName(name: String): CharSequence {
     val text = SpannableString(name)

@@ -54,4 +54,8 @@ class ViewingStore(context: Context) {
     fun clockOn() = prefs.getBoolean("clock", false)
 
     fun saveClockOn(on: Boolean) = prefs.edit().putBoolean("clock", on).apply()
+
+    fun recordedSort() = prefs.getString("recorded_sort", null)
+
+    fun saveRecordedSort(name: String) = prefs.edit().putString("recorded_sort", name).apply()
 }

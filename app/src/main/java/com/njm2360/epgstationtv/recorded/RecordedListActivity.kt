@@ -23,6 +23,8 @@ import androidx.appcompat.app.AppCompatActivity
 import com.njm2360.epgstationtv.data.*
 import com.njm2360.epgstationtv.reserve.ReserveType
 import com.njm2360.epgstationtv.ui.*
+import java.text.Collator
+import java.util.Locale
 import kotlin.math.roundToInt
 
 /** 録画一覧とまとめ番組の枠 */
@@ -33,6 +35,14 @@ class RecordedListActivity : AppCompatActivity() {
         val shown get() = programs.last()
         override val key get() = if (isGroup) "rule:${shown.ruleId}" else "recorded:${shown.id}"
         val selectableIds get() = programs.filter { it.isDeletable }.map { it.id }
+    }
+
+    /** 並べ替えるのは一覧の行で、まとめ番組は最後に録画した番組で並べる。まとめ番組の中は常に古い順 */
+    private enum class Sort(val label: String) {
+        OLDEST("録画日時の古い順"),
+        NEWEST("録画日時の新しい順"),
+        NAME("番組名順"),
+        NAME_REVERSED("番組名逆順")
     }
 
     /** 通常の行は1行の[compact]、カーソルの行は2行の[expanded]を出す。[marks]は両方に共通で、カーソルの行では2行目に置く */
@@ -110,9 +120,11 @@ class RecordedListActivity : AppCompatActivity() {
     private var available: Long? = null
     private var tab = 0
     private var grouped = true
+    private var sort = Sort.OLDEST
 
-    /** 最新録画番組のタブは常に1番組1行で並べる */
-    private val isGrouped get() = grouped && tabs[tab].first != LATEST_TAB
+    /** 最新録画番組のタブは常に1番組1行で、新しい順に並べる */
+    private val isLatestTab get() = tabs[tab].first == LATEST_TAB
+    private val isGrouped get() = grouped && !isLatestTab
     private val tabPrograms get() = tabs[tab].second(recorded)
     private var groupRuleId: Int? = null
     private val selected = mutableSetOf<Int>()
@@ -138,6 +150,7 @@ class RecordedListActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         store = ViewingStore(this)
+        sort = Sort.entries.firstOrNull { it.name == store.recordedSort() } ?: Sort.OLDEST
         buildViews()
         onBackPressedDispatcher.addCallback(this) {
             when {
@@ -253,7 +266,7 @@ class RecordedListActivity : AppCompatActivity() {
                     else -> null
                 }
             }
-        }
+        }.let { if (isLatestTab) it else sorted(it) }
         main.setRows(rows, rows.firstOrNull { row -> row.programs.any { it.id == cursorId } }?.key ?: mainCursorKey)
         groupRuleId?.let { ruleId ->
             val rows = groupRows(ruleId)
@@ -265,6 +278,29 @@ class RecordedListActivity : AppCompatActivity() {
         }
         render()
     }
+
+    /** [rows]は古い順。番組名が同じ行は古い順のまま残す */
+    private fun sorted(rows: List<Row>): List<Row> {
+        val byName = compareBy(NAME_COLLATOR) { row: Row -> programNameForSort(row.shown.name) }
+        return when (sort) {
+            Sort.OLDEST -> rows
+            Sort.NEWEST -> rows.reversed()
+            Sort.NAME -> rows.sortedWith(byName)
+            Sort.NAME_REVERSED -> rows.sortedWith(byName.reversed())
+        }
+    }
+
+    private fun showSortMenu(cursorId: Int) = showMenu(
+        "並べ替え",
+        Sort.entries.map { s ->
+            s.label to {
+                sort = s
+                store.saveRecordedSort(s.name)
+                rebuild(cursorId = cursorId)
+            }
+        },
+        focus = sort.ordinal
+    )
 
     private fun groupRows(ruleId: Int) = tabPrograms.filter { it.ruleId == ruleId }.map { Row(listOf(it), false) }
 
@@ -371,11 +407,12 @@ class RecordedListActivity : AppCompatActivity() {
                 "番組消去" to { confirmDelete(deleteTargets, isPartial = !selecting && deleteTargets.size < row.programs.size) }.enabledIf(deleteTargets.isNotEmpty()),
                 "番組内容" to { showRecordedDescription(r, channels[r.channelId]) }.enabledIf(single),
                 (if (r.isProtected) "プロテクト解除" else "プロテクト設定") to { setProtected(r, !r.isProtected) }.enabledIf(single),
+                "並べ替え" to { showSortMenu(r.id) }.enabledIf(groupRuleId == null && !isLatestTab),
                 (if (grouped) "全番組表示へ" else "まとめ表示へ") to {
                     grouped = !grouped
                     // カーソルの番組（まとめ番組では最後に録画した番組）を含む行に置く
                     rebuild(cursorId = r.id)
-                }.enabledIf(!selecting && groupRuleId == null && tabs[tab].first != LATEST_TAB),
+                }.enabledIf(!selecting && groupRuleId == null && !isLatestTab),
                 if (selecting) {
                     "選択を取り消す" to {
                         selected.clear()
@@ -671,6 +708,7 @@ class RecordedListActivity : AppCompatActivity() {
         private const val TAG = "RecordedList"
         private const val PAGE_SIZE = 8
         private const val LATEST_TAB = "最新録画番組"
+        private val NAME_COLLATOR = Collator.getInstance(Locale.JAPANESE)
 
         /** 最新録画番組のタブに並べる番組数 */
         private const val LATEST_COUNT = 24
